@@ -1796,12 +1796,17 @@ function showApp(user) {
         }
     } catch(e) {}
 
-    try { initNavigation(); } catch (e) {}
-    try { initForm(); } catch (e) {}
-    try { initFilters(); } catch (e) {}
-    try { initModals(); } catch (e) {}
-    try { initExportImport(); } catch (e) {}
-    try { initMobileMenu(); } catch (e) {}
+    try {
+        if (!window._mdsAppEventsInitialized) {
+            window._mdsAppEventsInitialized = true;
+            try { initNavigation(); } catch (e) {}
+            try { initForm(); } catch (e) {}
+            try { initFilters(); } catch (e) {}
+            try { initModals(); } catch (e) {}
+            try { initExportImport(); } catch (e) {}
+            try { initMobileMenu(); } catch (e) {}
+        }
+    } catch (e) {}
     try { populateSchoolYearDropdowns(); } catch (e) {}
     try { setGlobalSchoolYear('2026-2027', true); } catch (e) {}
     try { refreshAll(); } catch (e) {}
@@ -1810,8 +1815,12 @@ function showApp(user) {
     // Restore current active page on refresh / F5 within active session
     let savedPage = 'dashboard';
     try {
-        const hash = (window.location.hash || '').replace('#', '').trim();
-        savedPage = hash || sessionStorage.getItem('mdsj_active_page') || 'dashboard';
+        const rawHash = (window.location.hash || '').replace('#', '').trim();
+        const validHash = (rawHash && document.getElementById('page-' + (rawHash === 'cashflow' ? 'cash-flow' : rawHash))) ? rawHash : '';
+        savedPage = validHash || sessionStorage.getItem('mdsj_active_page') || 'dashboard';
+        if (!document.getElementById('page-' + (savedPage === 'cashflow' ? 'cash-flow' : savedPage))) {
+            savedPage = 'dashboard';
+        }
         if (isTeacher()) {
             const allowedPages = ['dashboard', 'students', 'clearance', 'teachers'];
             if (!allowedPages.includes(savedPage) && !savedPage.startsWith('grade')) {
@@ -1826,10 +1835,15 @@ function showApp(user) {
 
 function initNavigation() {
     document.querySelectorAll('.nav-item').forEach(item => {
+        if (item.dataset.navBound === '1') return;
+        item.dataset.navBound = '1';
         item.addEventListener('click', e => {
             const page = item.dataset.page;
             if (page) {
                 e.preventDefault();
+                if (page === 'add-student' && item.hasAttribute('onclick')) {
+                    return;
+                }
                 navigateTo(page);
             }
         });
@@ -1883,9 +1897,16 @@ function navigateTo(pageId) {
         if (ylToggle) ylToggle.classList.remove('active');
     }
 
-    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-    const targetPage = document.getElementById('page-' + pageId);
-    if (targetPage) targetPage.classList.add('active');
+    document.querySelectorAll('.page').forEach(p => {
+        p.classList.remove('active');
+        p.style.display = '';
+    });
+    const targetPage = document.getElementById('page-' + pageId) || document.getElementById('page-dashboard');
+    if (targetPage) {
+        targetPage.classList.add('active');
+        targetPage.style.display = '';
+        if (targetPage.id === 'page-dashboard' && pageId !== 'dashboard') pageId = 'dashboard';
+    }
 
     // Persist current active tab for browser refresh (F5) within active session
     try {
@@ -1947,19 +1968,30 @@ function navigateTo(pageId) {
     else if (pageId === 'promote') initPromotePage();
     else if (pageId === 'alumni') refreshAlumniPage();
     else if (pageId === 'add-student') {
-        if (!document.getElementById('editStudentId')?.value) {
+        if (window._skipNextAddStudentReset) {
+            window._skipNextAddStudentReset = false;
+        } else if (!document.getElementById('editStudentId')?.value) {
             resetForm();
+        }
+        if (!document.getElementById('editStudentId')?.value) {
             const titleEl = document.getElementById('formTitle');
             if (titleEl) titleEl.textContent = 'Enroll New Student';
             const descEl = document.getElementById('formDesc');
             if (descEl) descEl.textContent = 'Fill out all required fields to register a new student.';
             const btnSubmit = document.getElementById('btnSubmitForm');
-            if (btnSubmit) btnSubmit.innerHTML = '<i class="fas fa-save"></i> Save Student Record';
+            if (btnSubmit) {
+                btnSubmit.disabled = false;
+                btnSubmit.innerHTML = '<i class="fas fa-save"></i> Save Student Record';
+            }
             const btnCancel = document.getElementById('btnCancelEdit');
             if (btnCancel) btnCancel.style.display = 'none';
         }
     }
 
+    try {
+        const mc = document.querySelector('.main-content');
+        if (mc) mc.scrollTop = 0;
+    } catch(e) {}
     window.scrollTo(0, 0);
 }
 
@@ -2170,11 +2202,15 @@ function openEnrollStudentTab() {
     const descEl = document.getElementById('formDesc');
     if (descEl) descEl.textContent = 'Fill out all required fields to register a new student.';
     const btnSubmit = document.getElementById('btnSubmitForm');
-    if (btnSubmit) btnSubmit.innerHTML = '<i class="fas fa-save"></i> Save Student Record';
+    if (btnSubmit) {
+        btnSubmit.disabled = false;
+        btnSubmit.innerHTML = '<i class="fas fa-save"></i> Save Student Record';
+    }
     const btnCancel = document.getElementById('btnCancelEdit');
     if (btnCancel) btnCancel.style.display = 'none';
     const formSy = document.getElementById('formSchoolYear');
     if (formSy) formSy.value = (typeof currentSchoolYear !== 'undefined' && currentSchoolYear) ? currentSchoolYear : '2026-2027';
+    window._skipNextAddStudentReset = true;
     navigateTo('add-student');
     const breadcrumbEl = document.getElementById('topUtilityPageTitle');
     if (breadcrumbEl) breadcrumbEl.textContent = 'Enroll Student';
@@ -5775,7 +5811,12 @@ function updateSOALiveTotals(s) {
     const payments = Array.isArray(s.payments) ? s.payments : [];
     const totalPaid = payments.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
     const remainingBalance = Math.max(0, net - totalPaid);
+    s.totalPaid = totalPaid;
     s.remainingBalance = remainingBalance;
+
+    if (typeof currentSOAStudentId === 'undefined' || currentSOAStudentId !== s.id) {
+        return;
+    }
 
     const setT = (id, val) => {
         const el = document.getElementById(id);
@@ -6326,12 +6367,14 @@ function proceedEditStudent(s) {
     const breadcrumbEl = document.getElementById('topUtilityPageTitle');
     if (breadcrumbEl) breadcrumbEl.textContent = 'Edit Student Record';
 
-    // Ensure page-add-student is active and visible
+    // Ensure page-add-student is active and visible via CSS class (never inline display:block which stacks pages)
     const targetPage = document.getElementById('page-add-student');
     if (targetPage) {
-        document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+        document.querySelectorAll('.page').forEach(p => {
+            p.classList.remove('active');
+            p.style.display = '';
+        });
         targetPage.classList.add('active');
-        targetPage.style.display = 'block';
     }
     const navItem = document.querySelector('.nav-item[data-page="add-student"]');
     if (navItem) {
@@ -7814,8 +7857,13 @@ function initForm() {
         });
     }
 
+    let isSubmittingStudentForm = false;
     form.onsubmit = (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (isSubmittingStudentForm) return false;
+        isSubmittingStudentForm = true;
+        const submitBtnEl = document.getElementById('btnSubmitForm');
+        if (submitBtnEl) submitBtnEl.disabled = true;
         try {
             const lrnEl = document.getElementById('lrn');
             const lrnVal = (lrnEl ? lrnEl.value : '').trim();
@@ -7963,12 +8011,14 @@ function initForm() {
                 const breadcrumbEl = document.getElementById('topUtilityPageTitle');
                 if (breadcrumbEl) breadcrumbEl.textContent = 'Edit Student Record';
 
-                // Ensure page-add-student stays active and visible
+                // Ensure page-add-student stays active and visible via CSS class
                 const targetPage = document.getElementById('page-add-student');
                 if (targetPage) {
-                    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+                    document.querySelectorAll('.page').forEach(p => {
+                        p.classList.remove('active');
+                        p.style.display = '';
+                    });
                     targetPage.classList.add('active');
-                    targetPage.style.display = 'block';
                 }
                 const navItem = document.querySelector('.nav-item[data-page="add-student"]');
                 if (navItem) {
@@ -8042,7 +8092,12 @@ function initForm() {
             }
         } catch (err) {
             console.error('Error submitting student form:', err);
+            showToast('An error occurred while saving the student record. Please try again.', 'error');
             return false;
+        } finally {
+            isSubmittingStudentForm = false;
+            const submitBtnEl = document.getElementById('btnSubmitForm');
+            if (submitBtnEl) submitBtnEl.disabled = false;
         }
 
         resetForm();
@@ -8230,12 +8285,25 @@ function resetForm() {
     const descEl = document.getElementById('formDesc');
     if (descEl) descEl.textContent = 'Fill out all required fields to register a new student.';
     const btnSubmit = document.getElementById('btnSubmitForm');
-    if (btnSubmit) btnSubmit.innerHTML = '<i class="fas fa-save"></i> Save Student Record';
+    if (btnSubmit) {
+        btnSubmit.disabled = false;
+        btnSubmit.innerHTML = '<i class="fas fa-save"></i> Save Student Record';
+    }
     const btnCancel = document.getElementById('btnCancelEdit');
     if (btnCancel) btnCancel.style.display = 'none';
 
     const formSy = document.getElementById('formSchoolYear');
     if (formSy) formSy.value = currentSchoolYear || '2026-2027';
+    const customSy = document.getElementById('customSchoolYear');
+    if (customSy) {
+        customSy.value = '';
+        customSy.style.display = 'none';
+    }
+
+    const discGroup = document.getElementById('discountAmountGroup');
+    const discAmt = document.getElementById('discountAmount');
+    if (discGroup) discGroup.style.display = 'none';
+    if (discAmt) discAmt.value = '0';
 
     const finisherGroup = document.getElementById('jhsFinisherGroup');
     const finisherCheck = document.getElementById('isJhsFinisher');
@@ -8245,6 +8313,9 @@ function resetForm() {
     toggleEscDocFields(false);
     const escGroup = document.getElementById('escNumberGroup');
     if (escGroup) escGroup.style.display = 'none';
+
+    const sigIndicator = document.getElementById('sigUploadingIndicator');
+    if (sigIndicator) sigIndicator.style.display = 'none';
 
     removeCurrentPhoto(false);
     removeCurrentDoc('birthCert', false);
@@ -9733,10 +9804,19 @@ function openNewCashFlowModal(editId = null) {
             cfType.value = target.type || 'IN';
             onCashFlowTypeSelectChange(target.type || 'IN');
         }
-        const cfDate = document.getElementById('cfDate');
-        if (cfDate) cfDate.value = target.date || '';
         const cfSy = document.getElementById('cfSchoolYear');
         if (cfSy) cfSy.value = target.schoolYear || currentSchoolYear || '2026-2027';
+
+        const matchedTargetStudent = matchStudentForCashFlow(target.entity, target.schoolYear, target.studentId);
+        const cfPayerType = document.getElementById('cfPayerType');
+        if (cfPayerType) {
+            const pType = matchedTargetStudent ? 'enrolled' : 'other';
+            cfPayerType.value = pType;
+            onCashFlowPayerTypeChange(pType);
+        }
+
+        const cfDate = document.getElementById('cfDate');
+        if (cfDate) cfDate.value = target.date || '';
         const cfCategory = document.getElementById('cfCategory');
         if (cfCategory) cfCategory.value = target.category || '';
         const cfRefNo = document.getElementById('cfRefNo');
@@ -9750,7 +9830,7 @@ function openNewCashFlowModal(editId = null) {
         const cfReceivedBy = document.getElementById('cfReceivedBy');
         const cfReceivedByText = document.getElementById('cfReceivedByText');
         const cfApprovedBy = document.getElementById('cfApprovedBy');
-        const cfApprovedByCustom = document.getElementById('cfApprovedByCustom');
+        const cfApprovedByCustom = document.getElementById('cfApprovedByText') || document.getElementById('cfApprovedByCustom');
         if (target.type === 'OUT') {
             if (cfReceivedByText) cfReceivedByText.value = (target.receivedBy && target.receivedBy !== '—') ? target.receivedBy : '';
             if (target.approvedBy) {
@@ -9779,7 +9859,7 @@ function openNewCashFlowModal(editId = null) {
         const cfRemarks = document.getElementById('cfRemarks');
         if (cfRemarks) cfRemarks.value = target.remarks || '';
         const cfStudentSelect = document.getElementById('cfStudentSelect');
-        if (cfStudentSelect && target.studentId) cfStudentSelect.value = target.studentId;
+        if (cfStudentSelect) cfStudentSelect.value = matchedTargetStudent ? matchedTargetStudent.id : (target.studentId || '');
     } else {
         if (cfEditId) cfEditId.value = '';
         if (title) title.textContent = 'New Cash Flow Transaction';
@@ -9808,7 +9888,7 @@ function openNewCashFlowModal(editId = null) {
 
         const cfApprovedBy = document.getElementById('cfApprovedBy');
         if (cfApprovedBy) cfApprovedBy.value = '1. School President';
-        const cfApprovedByCustom = document.getElementById('cfApprovedByCustom');
+        const cfApprovedByCustom = document.getElementById('cfApprovedByText') || document.getElementById('cfApprovedByCustom');
         if (cfApprovedByCustom) {
             cfApprovedByCustom.value = '';
             cfApprovedByCustom.style.display = 'none';
@@ -9830,16 +9910,22 @@ function populateCashFlowStudentDropdown() {
     const select = document.getElementById('cfStudentSelect');
     if (!select) return;
 
-    const enrolled = (students || []).filter(s => s.enrollmentStatus !== 'Inactive' && s.enrollmentStatus !== 'Transferred' && s.enrollmentStatus !== 'Dropped');
-    
-    // Sort students by Last Name, First Name
-    enrolled.sort((a, b) => (a.lastName || '').localeCompare(b.lastName || ''));
+    const enrolled = (students || []).slice();
+
+    // Sort active students first, then by Last Name, First Name
+    enrolled.sort((a, b) => {
+        const aInactive = ['Inactive', 'Transferred', 'Dropped'].includes(a.enrollmentStatus) ? 1 : 0;
+        const bInactive = ['Inactive', 'Transferred', 'Dropped'].includes(b.enrollmentStatus) ? 1 : 0;
+        if (aInactive !== bInactive) return aInactive - bInactive;
+        return (a.lastName || '').localeCompare(b.lastName || '');
+    });
 
     let html = '<option value="">-- Choose Enrolled Learner --</option>';
     enrolled.forEach(s => {
         const full = `${s.lastName || ''}, ${s.firstName || ''} ${s.middleName || ''}`.trim();
+        const syTag = s.schoolYear ? ` • S.Y. ${s.schoolYear}` : '';
         html += `<option value="${s.id}" data-name="${escHtml(full)}" data-grade="${escHtml(s.gradeLevel)}" data-section="${escHtml(s.section)}" data-lrn="${escHtml(s.lrn)}">
-            ${escHtml(full)} (Grade ${escHtml(s.gradeLevel)} - ${escHtml(s.section)})
+            ${escHtml(full)} (Grade ${escHtml(s.gradeLevel)} - ${escHtml(s.section)}${escHtml(syTag)})
         </option>`;
     });
 
@@ -9914,7 +10000,7 @@ function closeCashFlowModal() {
 }
 
 function onApprovedByChange(val) {
-    const customInp = document.getElementById('cfApprovedByCustom');
+    const customInp = document.getElementById('cfApprovedByText') || document.getElementById('cfApprovedByCustom');
     if (customInp) {
         if (val === 'custom') {
             customInp.style.display = 'block';
@@ -10012,6 +10098,190 @@ function onCashFlowTypeSelectChange(type) {
     }
 }
 
+function normalizePersonText(str) {
+    return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function matchStudentForCashFlow(entity, schoolYear, explicitStudentId = '') {
+    const normEntity = normalizePersonText(entity);
+    const compactEntity = normEntity.replace(/\s+/g, '');
+
+    if (explicitStudentId) {
+        const direct = findStudent(explicitStudentId);
+        if (direct) {
+            const directLast = normalizePersonText(direct.lastName).replace(/\s+/g, '');
+            const directFirstToken = (normalizePersonText(direct.firstName).split(' ')[0] || '');
+            if (!compactEntity || (directLast && compactEntity.includes(directLast)) || (directFirstToken && compactEntity.includes(directFirstToken))) {
+                return direct;
+            }
+        }
+    }
+
+    if (!compactEntity) return null;
+
+    const candidates = (students || []).slice().sort((a, b) => {
+        const aSyMatch = (!schoolYear || a.schoolYear === schoolYear) ? 0 : 1;
+        const bSyMatch = (!schoolYear || b.schoolYear === schoolYear) ? 0 : 1;
+        if (aSyMatch !== bSyMatch) return aSyMatch - bSyMatch;
+        const aArchived = isStudentArchived(a) ? 1 : 0;
+        const bArchived = isStudentArchived(b) ? 1 : 0;
+        return aArchived - bArchived;
+    });
+
+    // 1. Direct LRN or student number match in entity string
+    const digitTokens = String(entity || '').match(/\d{6,14}/g) || [];
+    for (const dt of digitTokens) {
+        const byId = candidates.find(s => String(s.lrn || '').trim() === dt || String(s.studentNumber || '').trim() === dt);
+        if (byId) return byId;
+    }
+
+    // 2. Full name match (supports "Last, First Middle", "First Last", and diacritic stripping like Muaña -> Muana)
+    for (const s of candidates) {
+        const last = normalizePersonText(s.lastName).replace(/\s+/g, '');
+        const firstFull = normalizePersonText(s.firstName).replace(/\s+/g, '');
+        const firstTokens = normalizePersonText(s.firstName).split(' ').filter(t => t.length >= 2);
+        if (!last || !firstFull) continue;
+        if (compactEntity.includes(last) && compactEntity.includes(firstFull)) {
+            return s;
+        }
+        if (firstTokens.length > 0 && compactEntity.includes(last) && compactEntity.includes(firstTokens[0])) {
+            return s;
+        }
+    }
+
+    return null;
+}
+
+function isPlaceholderOrRef(refNo) {
+    const r = String(refNo || '').trim().toLowerCase();
+    return !r || r === 'or-n/a' || r === 'n/a' || r === 'na' || r === 'none' || r === '-';
+}
+
+function findMatchingSOAPaymentIndex(payments, cfEntry) {
+    if (!Array.isArray(payments) || !cfEntry) return -1;
+    const byCfId = payments.findIndex(p => p && p.cashFlowId && p.cashFlowId === cfEntry.id);
+    if (byCfId !== -1) return byCfId;
+
+    const refLower = String(cfEntry.refNo || '').trim().toLowerCase();
+    const cfAmt = Number(cfEntry.amount) || 0;
+    const cfDate = cfEntry.date || '';
+
+    return payments.findIndex(p => {
+        if (!p) return false;
+        const pOr = String(p.orNumber || '').trim().toLowerCase();
+        const sameAmt = Math.abs((Number(p.amount) || 0) - cfAmt) < 0.01;
+        const sameDate = !cfDate || !p.date || p.date === cfDate;
+        if (!isPlaceholderOrRef(refLower) && pOr === refLower && sameAmt && sameDate) return true;
+        return false;
+    });
+}
+
+function removeCashFlowEntryFromSOA(cfEntry) {
+    if (!cfEntry || cfEntry.type !== 'IN') return false;
+    const student = matchStudentForCashFlow(cfEntry.entity, cfEntry.schoolYear, cfEntry.studentId);
+    if (!student || !Array.isArray(student.payments)) return false;
+
+    const idx = findMatchingSOAPaymentIndex(student.payments, cfEntry);
+    if (idx === -1) return false;
+
+    student.payments.splice(idx, 1);
+    if (typeof updateSOALiveTotals === 'function') updateSOALiveTotals(student);
+    if (typeof saveStudents === 'function') saveStudents();
+
+    const soaModal = document.getElementById('soaModal');
+    if (soaModal && (soaModal.classList.contains('show') || soaModal.classList.contains('active')) && currentSOAStudentId === student.id) {
+        openSOAModal(student.id);
+    }
+    return true;
+}
+
+function syncCashFlowEntryToSOA(entry, previousEntry = null) {
+    if (!entry) return { student: null, synced: false };
+
+    const matchedStudent = (entry.type === 'IN')
+        ? matchStudentForCashFlow(entry.entity, entry.schoolYear, entry.studentId)
+        : null;
+
+    // Clean up previous student's payment if transaction was reassigned or changed to Cash Out
+    if (previousEntry && previousEntry.type === 'IN') {
+        const prevStudent = matchStudentForCashFlow(previousEntry.entity, previousEntry.schoolYear, previousEntry.studentId);
+        if (prevStudent && (!matchedStudent || prevStudent.id !== matchedStudent.id || entry.type !== 'IN')) {
+            removeCashFlowEntryFromSOA(previousEntry);
+        }
+    }
+
+    if (entry.type !== 'IN' || !matchedStudent) {
+        return { student: matchedStudent, synced: false };
+    }
+
+    entry.studentId = matchedStudent.id;
+    if (!Array.isArray(matchedStudent.payments)) matchedStudent.payments = [];
+
+    const existingIdx = previousEntry
+        ? findMatchingSOAPaymentIndex(matchedStudent.payments, previousEntry)
+        : findMatchingSOAPaymentIndex(matchedStudent.payments, entry);
+
+    const amtVal = Number(entry.amount) || 0;
+    const recLabel = entry.receivedBy ? ` (Received by ${entry.receivedBy})` : '';
+    const paymentNotes = entry.remarks
+        ? `${entry.remarks}${recLabel}`
+        : `Payment recorded via Daily Cash Flow${recLabel}`;
+
+    if (existingIdx !== -1) {
+        const prevPay = matchedStudent.payments[existingIdx] || {};
+        const keepTerm = (entry.category && !entry.category.includes('Tuition'))
+            ? entry.category
+            : (prevPay.term || `Installment ${existingIdx + 1}`);
+        matchedStudent.payments[existingIdx] = {
+            ...prevPay,
+            id: prevPay.id || ('PAY-' + Date.now()),
+            cashFlowId: entry.id,
+            term: keepTerm,
+            orNumber: entry.refNo,
+            date: entry.date,
+            amount: amtVal,
+            method: entry.method || prevPay.method || 'Cash',
+            notes: paymentNotes
+        };
+    } else {
+        const nextInstallmentNum = matchedStudent.payments.length + 1;
+        const installmentTerm = (entry.category && entry.category.includes('Tuition'))
+            ? `Installment ${nextInstallmentNum}`
+            : (entry.category || `Installment ${nextInstallmentNum}`);
+
+        matchedStudent.payments.push({
+            id: 'PAY-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+            cashFlowId: entry.id,
+            term: installmentTerm,
+            orNumber: entry.refNo,
+            date: entry.date,
+            amount: amtVal,
+            method: entry.method || 'Cash',
+            notes: paymentNotes
+        });
+    }
+
+    if (typeof updateSOALiveTotals === 'function') {
+        updateSOALiveTotals(matchedStudent);
+    }
+    if (typeof saveStudents === 'function') {
+        saveStudents();
+    }
+
+    const soaModal = document.getElementById('soaModal');
+    if (soaModal && (soaModal.classList.contains('show') || soaModal.classList.contains('active')) && currentSOAStudentId === matchedStudent.id) {
+        openSOAModal(matchedStudent.id);
+    }
+
+    return { student: matchedStudent, synced: true };
+}
+
 function handleSaveCashFlow(e) {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
 
@@ -10037,7 +10307,7 @@ function handleSaveCashFlow(e) {
     let approvedBy = '';
     if (type === 'OUT') {
         const apprSel = document.getElementById('cfApprovedBy');
-        const apprCus = document.getElementById('cfApprovedByCustom');
+        const apprCus = document.getElementById('cfApprovedByText') || document.getElementById('cfApprovedByCustom');
         if (apprSel && apprSel.value === 'custom') {
             approvedBy = apprCus ? apprCus.value.trim() : '';
         } else if (apprSel) {
@@ -10046,7 +10316,6 @@ function handleSaveCashFlow(e) {
         if (!approvedBy) approvedBy = '1. School President';
     }
 
-    const payerType = document.getElementById('cfPayerType')?.value || 'enrolled';
     const selectedStudentId = document.getElementById('cfStudentSelect')?.value || '';
 
     if (!refNo) {
@@ -10065,24 +10334,10 @@ function handleSaveCashFlow(e) {
         return;
     }
 
-    const user = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-    const encoderRoleName = (encodedBy.includes('President')) ? 'School President' : 'Registrar / Accounting';
-
     const now = new Date();
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
 
-    // Try to match student if payer is enrolled or matches an enrolled learner
-    let matchedStudent = null;
-    if (selectedStudentId) {
-        matchedStudent = findStudent(selectedStudentId);
-    } else if (type === 'IN') {
-        const normEntity = entity.toLowerCase().replace(/[^a-z0-9]/g, '');
-        matchedStudent = (students || []).find(s => {
-            const last = (s.lastName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-            const first = (s.firstName || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-            return normEntity.includes(last) && normEntity.includes(first);
-        });
-    }
+    const matchedStudent = (type === 'IN') ? matchStudentForCashFlow(entity, schoolYear, selectedStudentId) : null;
 
     const cfEditIdVal = document.getElementById('cfEditId')?.value;
     const entries = getCashFlowEntries();
@@ -10090,6 +10345,7 @@ function handleSaveCashFlow(e) {
     if (cfEditIdVal) {
         const existingIdx = entries.findIndex(e => e.id === cfEditIdVal);
         if (existingIdx !== -1) {
+            const prevSnapshot = { ...entries[existingIdx] };
             entries[existingIdx].type = type;
             entries[existingIdx].date = date;
             entries[existingIdx].schoolYear = schoolYear;
@@ -10103,6 +10359,11 @@ function handleSaveCashFlow(e) {
             entries[existingIdx].encodedBy = encodedBy;
             entries[existingIdx].remarks = remarks;
             entries[existingIdx].studentId = matchedStudent ? matchedStudent.id : '';
+
+            const syncRes = syncCashFlowEntryToSOA(entries[existingIdx], prevSnapshot);
+            const soaNotice = syncRes.synced && syncRes.student
+                ? ` & updated ${syncRes.student.lastName}'s Statement of Account`
+                : '';
             saveCashFlowEntries(entries);
 
             // Instant email notification to ADMIN_EMAIL via nodemailer
@@ -10126,13 +10387,13 @@ function handleSaveCashFlow(e) {
             });
 
             if (typeof logActivity === 'function') {
-                logActivity('Cash Flow Updated', `Updated transaction ${refNo} (${type === 'IN' ? 'Inflow' : 'Outflow'} of ₱${formatNumber(amountVal)})`, matchedStudent || { lastName: entity, firstName: '', lrn: refNo });
+                logActivity('Cash Flow Updated', `Updated transaction ${refNo} (${type === 'IN' ? 'Inflow' : 'Outflow'} of ₱${formatNumber(amountVal)})${soaNotice}`, (syncRes.student || matchedStudent) || { lastName: entity, firstName: '', lrn: refNo });
             }
             closeCashFlowModal();
             refreshCashFlowPage();
             if (typeof refreshSOAPage === 'function') refreshSOAPage();
             if (typeof refreshClearancePage === 'function') refreshClearancePage();
-            showToast('Transaction updated successfully.', 'success');
+            showToast(`Transaction updated successfully${soaNotice}!`, 'success');
             return;
         }
     }
@@ -10157,6 +10418,11 @@ function handleSaveCashFlow(e) {
         createdAt: now.toISOString()
     };
 
+    const syncRes = syncCashFlowEntryToSOA(newEntry, null);
+    const soaSyncNotice = syncRes.synced && syncRes.student
+        ? ` & automatically posted to ${syncRes.student.lastName}'s Statement of Account`
+        : '';
+
     entries.unshift(newEntry);
     saveCashFlowEntries(entries);
 
@@ -10180,44 +10446,12 @@ function handleSaveCashFlow(e) {
         }
     });
 
-    // AUTOMATIC SOA SYNC: If payment is for an enrolled student, insert into student's SOA payments!
-    let soaSyncNotice = '';
-    if (type === 'IN' && matchedStudent) {
-        if (!Array.isArray(matchedStudent.payments)) matchedStudent.payments = [];
-        
-        // Check if payment with this refNo already exists to prevent duplicates
-        const exists = matchedStudent.payments.some(p => p.orNumber && p.orNumber.trim().toLowerCase() === refNo.toLowerCase());
-        if (!exists) {
-            const nextInstallmentNum = matchedStudent.payments.length + 1;
-            const installmentTerm = (category && category.includes('Tuition')) 
-                ? `Installment ${nextInstallmentNum}` 
-                : (category || `Installment ${nextInstallmentNum}`);
-
-            matchedStudent.payments.push({
-                id: 'PAY-' + Date.now(),
-                term: installmentTerm,
-                orNumber: refNo,
-                date: date,
-                amount: amountVal,
-                notes: remarks ? `${remarks} (Received by ${receivedBy})` : `Payment recorded via Daily Cash Flow (Received by ${receivedBy})`
-            });
-
-            if (typeof updateSOALiveTotals === 'function') {
-                updateSOALiveTotals(matchedStudent);
-            }
-            if (typeof saveStudents === 'function') {
-                saveStudents();
-            }
-            soaSyncNotice = ` & automatically posted to ${matchedStudent.lastName}'s Statement of Account`;
-        }
-    }
-
     // Log this action to Current Activities
     if (typeof logActivity === 'function') {
         const actionDesc = type === 'IN'
             ? `Recorded Cash IN of ₱${formatNumber(amountVal)} from ${entity} (${category}) - Ref: ${refNo} [Received: ${receivedBy}, Encoded: ${encodedBy}]${soaSyncNotice}`
             : `Recorded Cash OUT of ₱${formatNumber(amountVal)} to ${entity} (${category}) - Ref: ${refNo} [Disbursed by: ${receivedBy}, Encoded: ${encodedBy}]`;
-        logActivity('Cash Flow Transaction', actionDesc, matchedStudent || { lastName: entity, firstName: '', lrn: refNo });
+        logActivity('Cash Flow Transaction', actionDesc, (syncRes.student || matchedStudent) || { lastName: entity, firstName: '', lrn: refNo });
     }
 
     closeCashFlowModal();
@@ -10252,12 +10486,16 @@ function proceedDeleteCashFlowEntry(target) {
     const updated = entries.filter(e => e.id !== target.id);
     saveCashFlowEntries(updated);
 
+    const removedFromSoa = removeCashFlowEntryFromSOA(target);
+
     if (typeof logActivity === 'function') {
-        logActivity('Cash Flow Deletion', `Deleted Cash Flow transaction ${target.refNo} (${target.type === 'IN' ? 'Inflow' : 'Outflow'} of ₱${formatNumber(target.amount)})`, target);
+        logActivity('Cash Flow Deletion', `Deleted Cash Flow transaction ${target.refNo} (${target.type === 'IN' ? 'Inflow' : 'Outflow'} of ₱${formatNumber(target.amount)})${removedFromSoa ? ' (Synced removal from SOA)' : ''}`, target);
     }
 
     refreshCashFlowPage();
-    showToast('Transaction record deleted successfully.', 'info');
+    if (typeof refreshSOAPage === 'function') refreshSOAPage();
+    if (typeof refreshClearancePage === 'function') refreshClearancePage();
+    showToast(`Transaction record deleted successfully${removedFromSoa ? ' and removed from student SOA' : ''}.`, 'info');
 }
 
 function exportCashFlowCSV() {
@@ -10762,6 +11000,9 @@ function importCashFlowFile(event) {
                     current.push(item);
                     existingRefs.add(key);
                     addedCount++;
+                    if (item.type === 'IN') {
+                        syncCashFlowEntryToSOA(item, null);
+                    }
                 }
             });
 
@@ -10769,6 +11010,8 @@ function importCashFlowFile(event) {
             current.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
             saveCashFlowEntries(current);
             refreshCashFlowPage();
+            if (typeof refreshSOAPage === 'function') refreshSOAPage();
+            if (typeof refreshClearancePage === 'function') refreshClearancePage();
 
             if (typeof logActivity === 'function') {
                 logActivity('Cash Flow Import', `Imported ${addedCount} transactions from ${file.name}`);

@@ -1499,10 +1499,13 @@
             var pages = document.querySelectorAll('.page');
             for (var k = 0; k < pages.length; k++) {
                 pages[k].classList.remove('active');
+                pages[k].style.display = '';
             }
-            var targetPage = document.getElementById('page-' + pageId);
+            var targetPage = document.getElementById('page-' + pageId) || document.getElementById('page-dashboard');
             if (targetPage) {
                 targetPage.classList.add('active');
+                targetPage.style.display = '';
+                if (targetPage.id === 'page-dashboard' && pageId !== 'dashboard') pageId = 'dashboard';
             }
 
             // Update Top Utility Breadcrumb
@@ -1880,6 +1883,9 @@
             if (nav) {
                 e.preventDefault();
                 var page = nav.getAttribute("data-page");
+                if (page === "add-student" && nav.hasAttribute("onclick")) {
+                    return;
+                }
                 if (page && typeof window.navigateTo === "function") {
                     window.navigateTo(page);
                 }
@@ -2701,12 +2707,12 @@
 
             <!-- Form Quick Navigation Pills -->
             <div class="form-quick-nav" id="enrollFormQuickNav">
-                <a href="#secFormPhoto" class="form-nav-pill"><i class="fas fa-camera"></i> Photo</a>
-                <a href="#secFormBasic" class="form-nav-pill"><i class="fas fa-user"></i> Student Info</a>
-                <a href="#secFormAddress" class="form-nav-pill"><i class="fas fa-map-marker-alt"></i> Address &amp; Contact</a>
-                <a href="#secFormParents" class="form-nav-pill"><i class="fas fa-user-friends"></i> Parents / Emergency</a>
-                <a href="#secFormTuition" class="form-nav-pill"><i class="fas fa-file-invoice-dollar"></i> Tuition Setup</a>
-                <a href="#secFormDocs" class="form-nav-pill"><i class="fas fa-folder-open"></i> Docs &amp; Signature</a>
+                <a href="javascript:void(0)" onclick="document.getElementById('secFormPhoto')?.scrollIntoView({behavior:'smooth', block:'start'}); return false;" class="form-nav-pill"><i class="fas fa-camera"></i> Photo</a>
+                <a href="javascript:void(0)" onclick="document.getElementById('secFormBasic')?.scrollIntoView({behavior:'smooth', block:'start'}); return false;" class="form-nav-pill"><i class="fas fa-user"></i> Student Info</a>
+                <a href="javascript:void(0)" onclick="document.getElementById('secFormAddress')?.scrollIntoView({behavior:'smooth', block:'start'}); return false;" class="form-nav-pill"><i class="fas fa-map-marker-alt"></i> Address &amp; Contact</a>
+                <a href="javascript:void(0)" onclick="document.getElementById('secFormParents')?.scrollIntoView({behavior:'smooth', block:'start'}); return false;" class="form-nav-pill"><i class="fas fa-user-friends"></i> Parents / Emergency</a>
+                <a href="javascript:void(0)" onclick="document.getElementById('secFormTuition')?.scrollIntoView({behavior:'smooth', block:'start'}); return false;" class="form-nav-pill"><i class="fas fa-file-invoice-dollar"></i> Tuition Setup</a>
+                <a href="javascript:void(0)" onclick="document.getElementById('secFormDocs')?.scrollIntoView({behavior:'smooth', block:'start'}); return false;" class="form-nav-pill"><i class="fas fa-folder-open"></i> Docs &amp; Signature</a>
             </div>
 
             <form id="studentForm" class="student-form" novalidate onsubmit="if (typeof window.handleStudentFormSubmit === 'function') { return window.handleStudentFormSubmit(event); } return false;">
@@ -9258,7 +9264,7 @@
     <script src="face-recognition.js"></script>
     <script src="face-recognition-test.js"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261122_07"></script>
+    <script src="app.js?v=20261205_01"></script>
 </body>
 </html>
 
