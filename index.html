@@ -29,7 +29,7 @@
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261121_10">
     <link rel="manifest" href="manifest.json">
     <meta name="theme-color" content="#0b2545">
-    <link rel="stylesheet" href="styles.css?v=20261205_01">
+    <link rel="stylesheet" href="styles.css?v=20261205_02">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -58,6 +58,11 @@
                 } else {
                     document.documentElement.classList.remove('role-teacher');
                 }
+                if (un === 'auditor' || r.includes('auditor')) {
+                    document.documentElement.classList.add('role-auditor');
+                } else {
+                    document.documentElement.classList.remove('role-auditor');
+                }
                 window.activePrecheckSession = parsed;
                 try {
                     sessionStorage.setItem('mdsj_session', s);
@@ -66,6 +71,7 @@
             } else {
                 document.documentElement.classList.remove('user-logged-in');
                 document.documentElement.classList.remove('role-teacher');
+                document.documentElement.classList.remove('role-auditor');
                 window.activePrecheckSession = null;
             }
             // Purge any persistent session in localStorage so reopening closed window always presents login screen
@@ -79,6 +85,7 @@
         } catch (e) {
             document.documentElement.classList.remove('user-logged-in');
             document.documentElement.classList.remove('role-teacher');
+            document.documentElement.classList.remove('role-auditor');
         }
     })();
     </script>
@@ -861,6 +868,16 @@
                 department: "School Administration & Faculty",
                 position: "School Principal",
                 avatar: "principal-avatar.jpg"
+            },
+            {
+                id: "auditor",
+                username: "auditor",
+                email: "auditor@mdsjfi.edu.ph",
+                password: "audit",
+                displayName: "SCHOOL AUDITOR",
+                role: "Auditor",
+                department: "Audit & Compliance Office",
+                avatar: ""
             }
         ];
 
@@ -974,6 +991,13 @@
                 document.body.classList.remove("role-teacher");
                 document.documentElement.classList.remove("role-teacher");
             }
+            if ((user.username || "").toLowerCase() === "auditor" || (user.role && user.role.toLowerCase().indexOf("auditor") !== -1)) {
+                document.body.classList.add("role-auditor");
+                document.documentElement.classList.add("role-auditor");
+            } else {
+                document.body.classList.remove("role-auditor");
+                document.documentElement.classList.remove("role-auditor");
+            }
 
             var userEl = document.getElementById("loggedInUser");
             if (userEl) userEl.textContent = user.displayName;
@@ -995,6 +1019,9 @@
                         avatarEl.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#dbeafe; color:#1e40af; display:flex; align-items:center; justify-content:center; font-size:1.2rem; font-weight:700;"><i class="fas fa-chalkboard-teacher"></i></div>';
                         avatarEl.classList.remove("has-image");
                     }
+                } else if (user.role && user.role.toLowerCase().indexOf("auditor") !== -1) {
+                    avatarEl.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#ecfeff; color:#0e7490; display:flex; align-items:center; justify-content:center; font-size:1.2rem; font-weight:700;"><i class="fas fa-user-shield"></i></div>';
+                    avatarEl.classList.remove("has-image");
                 } else {
                     avatarEl.innerHTML = '<img src="president-avatar.jpg" alt="' + user.displayName + '" class="president-avatar-img" width="48" height="48" loading="eager" decoding="sync">';
                     avatarEl.classList.add("has-image");
@@ -1194,10 +1221,11 @@
 
             var isUserTeacher = user.username === 'teacher' || (user.role && (user.role.indexOf('Teacher') !== -1 || user.role.indexOf('Faculty') !== -1));
             var isUserRegistrar = user.role && user.role.indexOf('Registrar') !== -1;
+            var isUserAuditor = (user.username && user.username.toLowerCase() === 'auditor') || (user.role && user.role.toLowerCase().indexOf('auditor') !== -1);
             var isUserAdmin = user.username === 'admin' || (user.role && (user.role.indexOf('President') !== -1 || user.role.indexOf('Administrator') !== -1));
 
-            var displayName = user.displayName || (isUserTeacher ? 'FACULTY TEACHER' : (isUserRegistrar ? 'CARRELLE B. COLEGADO' : 'NI\u00D1O ALOYSIUS B. COLEGADO'));
-            var role = user.role || (isUserTeacher ? 'Faculty / Class Adviser' : (isUserRegistrar ? 'Registrar / In-Charge, Accounting' : 'School President'));
+            var displayName = user.displayName || (isUserAuditor ? 'SCHOOL AUDITOR' : (isUserTeacher ? 'FACULTY TEACHER' : (isUserRegistrar ? 'CARRELLE B. COLEGADO' : 'NI\u00D1O ALOYSIUS B. COLEGADO')));
+            var role = user.role || (isUserAuditor ? 'Auditor' : (isUserTeacher ? 'Faculty / Class Adviser' : (isUserRegistrar ? 'Registrar / In-Charge, Accounting' : 'School President')));
 
             var teacherEmp = null;
             var specificEmpId = user.empId || (user.id && user.id.indexOf('emp-') === 0 ? user.id : '') || (user.employeeNo || '');
@@ -1232,6 +1260,12 @@
                 email = (user.username || 'teacher') + '@mdsjfi.edu.ph';
                 dept = 'Junior High School Faculty';
                 photo = user.avatar || '';
+            } else if (isUserAuditor) {
+                displayName = user.displayName || 'SCHOOL AUDITOR';
+                role = user.role || 'Auditor';
+                email = user.email || 'auditor@mdsjfi.edu.ph';
+                dept = user.department || 'Audit & Compliance Office';
+                photo = user.avatar || '';
             } else if (isUserRegistrar) {
                 email = 'registrar@mdsjfi.edu.ph';
                 dept = 'Registrar & Accounting Office';
@@ -1257,6 +1291,8 @@
                     chipWrap.innerHTML = '<img src="' + photo + '" alt="' + displayName + '" class="avatar-chip-img" id="topHeaderUserAvatarImg"><span class="online-status-dot" title="Online"></span>';
                 } else if (isUserTeacher) {
                     chipWrap.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#dbeafe; color:#1e40af; display:flex; align-items:center; justify-content:center; font-size:1.05rem; font-weight:700;"><i class="fas fa-chalkboard-teacher"></i></div><span class="online-status-dot" title="Online"></span>';
+                } else if (isUserAuditor) {
+                    chipWrap.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#ecfeff; color:#0e7490; display:flex; align-items:center; justify-content:center; font-size:1.05rem; font-weight:700;"><i class="fas fa-user-shield"></i></div><span class="online-status-dot" title="Online"></span>';
                 } else {
                     chipWrap.innerHTML = '<img src="' + (photo || 'president-avatar.jpg') + '" alt="' + displayName + '" class="avatar-chip-img" id="topHeaderUserAvatarImg"><span class="online-status-dot" title="Online"></span>';
                 }
@@ -1269,6 +1305,8 @@
                     mobWrap.innerHTML = '<img src="' + photo + '" alt="' + displayName + '" class="avatar-chip-img" id="mobileHeaderUserAvatarImg"><span class="online-status-dot"></span>';
                 } else if (isUserTeacher) {
                     mobWrap.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#dbeafe; color:#1e40af; display:flex; align-items:center; justify-content:center; font-size:0.95rem; font-weight:700;"><i class="fas fa-chalkboard-teacher"></i></div><span class="online-status-dot"></span>';
+                } else if (isUserAuditor) {
+                    mobWrap.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#ecfeff; color:#0e7490; display:flex; align-items:center; justify-content:center; font-size:0.95rem; font-weight:700;"><i class="fas fa-user-shield"></i></div><span class="online-status-dot"></span>';
                 } else {
                     mobWrap.innerHTML = '<img src="' + (photo || 'president-avatar.jpg') + '" alt="' + displayName + '" class="avatar-chip-img" id="mobileHeaderUserAvatarImg"><span class="online-status-dot"></span>';
                 }
@@ -1289,6 +1327,8 @@
                     ddWrap.innerHTML = '<img src="' + photo + '" alt="' + displayName + '" class="up-dropdown-avatar-img" id="dropdownUserAvatarImg"><span class="online-status-dot lg" title="Online"></span>';
                 } else if (isUserTeacher) {
                     ddWrap.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#dbeafe; color:#1e40af; display:flex; align-items:center; justify-content:center; font-size:1.6rem; font-weight:700;"><i class="fas fa-chalkboard-teacher"></i></div><span class="online-status-dot lg" title="Online"></span>';
+                } else if (isUserAuditor) {
+                    ddWrap.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#ecfeff; color:#0e7490; display:flex; align-items:center; justify-content:center; font-size:1.6rem; font-weight:700;"><i class="fas fa-user-shield"></i></div><span class="online-status-dot lg" title="Online"></span>';
                 } else {
                     ddWrap.innerHTML = '<img src="' + (photo || 'president-avatar.jpg') + '" alt="' + displayName + '" class="up-dropdown-avatar-img" id="dropdownUserAvatarImg"><span class="online-status-dot lg" title="Online"></span>';
                 }
@@ -9264,7 +9304,7 @@
     <script src="face-recognition.js"></script>
     <script src="face-recognition-test.js"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261205_02"></script>
+    <script src="app.js?v=20261205_03"></script>
 </body>
 </html>
 

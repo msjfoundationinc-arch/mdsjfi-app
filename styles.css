@@ -7276,6 +7276,69 @@ body.role-teacher .teacher-hidden {
     display: none !important;
 }
 
+/* ======================== AUDITOR ROLE RESTRICTIONS ======================== */
+/* Auditor account can view ALL tabs and download/export data, but cannot edit/modify/delete anything */
+body.role-auditor .btn-icon.edit,
+body.role-auditor .btn-icon.delete,
+body.role-auditor .btn-icon.archive,
+body.role-auditor .btn-icon.restore,
+body.role-auditor #btnDeleteFromView,
+body.role-auditor #btnArchiveFromView,
+body.role-auditor #btnEditFromView,
+body.role-auditor #btnDeletePhotoFromProfile,
+body.role-auditor #btnSubmitForm,
+body.role-auditor #btnCancelEdit,
+body.role-auditor #btnUploadPhotoLabel,
+body.role-auditor #btnStartPhotoCamera,
+body.role-auditor #btnRetakePhoto,
+body.role-auditor #btnRemovePhoto,
+body.role-auditor #studentForm .btn-doc-delete,
+body.role-auditor #studentForm .doc-upload-dropzone,
+body.role-auditor #studentForm label.doc-upload-trigger,
+body.role-auditor #btnSaveSig,
+body.role-auditor #btnClearSig,
+body.role-auditor #btnChooseSigImg,
+body.role-auditor #btnRemoveSig,
+body.role-auditor #btnUpdateSOA,
+body.role-auditor #btnUpdateSOABottom,
+body.role-auditor #btnToggleTuitionAdjust,
+body.role-auditor #soaTuitionAdjustCard,
+body.role-auditor #btnAddInstallmentBtn,
+body.role-auditor .soa-action-col,
+body.role-auditor #btnOpenNewCashFlow,
+body.role-auditor #btnImportCashFlow,
+body.role-auditor button[onclick*="openClearanceOverrideModal"],
+body.role-auditor button[onclick*="revokeClearanceOverrideById"],
+body.role-auditor button[onclick*="revokeAllClearanceOverrides"],
+body.role-auditor #btnSavePayrollSnapshot,
+body.role-auditor button[onclick*="openNewEmployeeModal"],
+body.role-auditor button[onclick*="deletePayrollEmployee"],
+body.role-auditor .btn-archive-delete,
+body.role-auditor button[onclick*="deletePayrollArchive"],
+body.role-auditor button[onclick*="openEditTeacherDetailsModal"],
+body.role-auditor button[onclick*="openTeacherPhotoModal"],
+body.role-auditor button[onclick*="handleLockedTeacher"],
+body.role-auditor button[onclick*="adminUnlockTeacherProfile"],
+body.role-auditor #btnUploadPhotoFromProfile,
+body.role-auditor #btnFaceBiometricsFromProfile,
+body.role-auditor #btnEditDetailsFromProfile,
+body.role-auditor #page-face-recognition button[onclick*="openFaceScannerModal"],
+body.role-auditor #page-face-recognition button[onclick*="openFaceEnrollmentModal"],
+body.role-auditor #enrolledFaceProfilesBody button[onclick*="openFaceEnrollmentModal"],
+body.role-auditor #enrolledFaceProfilesBody button[onclick*="deleteEnrolledFaceProfile"],
+body.role-auditor #btnClearActivities,
+body.role-auditor #btnPageConfirmPromote,
+body.role-auditor #btnConfirmPromote,
+body.role-auditor .auditor-hidden {
+    display: none !important;
+}
+
+#lastName,
+#firstName,
+#middleName {
+    text-transform: uppercase;
+}
+
 /* Restore & Archive Buttons Styling */
 .btn-icon.restore {
     color: #059669 !important;

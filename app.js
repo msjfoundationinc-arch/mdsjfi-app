@@ -143,6 +143,16 @@ const USERS = [
         department: "School Administration & Faculty",
         position: "School Principal",
         avatar: "principal-avatar.jpg"
+    },
+    {
+        id: "auditor",
+        username: "auditor",
+        email: "auditor@mdsjfi.edu.ph",
+        password: "audit",
+        displayName: "SCHOOL AUDITOR",
+        role: "Auditor",
+        department: "Audit & Compliance Office",
+        avatar: ""
     }
 ];
 
@@ -512,7 +522,63 @@ function isTeacher() {
 }
 window.isTeacher = isTeacher;
 
+function isAuditor() {
+    const u = getCurrentUser();
+    if (!u) return false;
+    const un = (u.username || '').toLowerCase();
+    const r = (u.role || '').toLowerCase();
+    return un === 'auditor' || r.includes('auditor');
+}
+window.isAuditor = isAuditor;
+
+function guardAuditorReadOnly(actionLabel = 'modifying or editing records') {
+    if (typeof isAuditor === 'function' && isAuditor()) {
+        if (typeof showToast === 'function') {
+            showToast(`Read-Only Auditor Account: Viewing all tabs and exporting data is enabled, but ${actionLabel} is restricted.`, 'warning');
+        }
+        return true;
+    }
+    return false;
+}
+window.guardAuditorReadOnly = guardAuditorReadOnly;
+
+function applyAuditorReadOnlyUI() {
+    const auditorActive = typeof isAuditor === 'function' && isAuditor();
+    const form = document.getElementById('studentForm');
+    if (form) {
+        form.querySelectorAll('input, select, textarea').forEach(el => {
+            if (auditorActive) {
+                el.dataset.prevDisabled = el.disabled ? '1' : '0';
+                el.disabled = true;
+            } else if (el.dataset.prevDisabled === '0') {
+                el.disabled = false;
+                delete el.dataset.prevDisabled;
+            }
+        });
+        const submitBtn = document.getElementById('btnSubmitForm');
+        if (submitBtn) submitBtn.style.display = auditorActive ? 'none' : '';
+    }
+    const promoteBtn = document.getElementById('btnPageConfirmPromote');
+    if (promoteBtn) promoteBtn.style.display = auditorActive ? 'none' : '';
+    const promoteModalBtn = document.getElementById('btnConfirmPromote');
+    if (promoteModalBtn) promoteModalBtn.style.display = auditorActive ? 'none' : '';
+    const formNoticeId = 'auditorStudentFormNotice';
+    let notice = document.getElementById(formNoticeId);
+    const addPageHeader = document.querySelector('#page-add-student .page-header');
+    if (auditorActive && addPageHeader && !notice) {
+        notice = document.createElement('div');
+        notice.id = formNoticeId;
+        notice.style.cssText = 'margin-top:8px; padding:8px 12px; background:#ecfeff; border:1px solid #a5f3fc; color:#0e7490; border-radius:8px; font-size:0.82rem; font-weight:600; display:flex; align-items:center; gap:8px;';
+        notice.innerHTML = '<i class="fas fa-user-shield"></i> Read-Only Auditor Mode: You can inspect this enrollment form, but encoding or submitting changes is disabled.';
+        addPageHeader.appendChild(notice);
+    } else if (!auditorActive && notice) {
+        notice.remove();
+    }
+}
+window.applyAuditorReadOnlyUI = applyAuditorReadOnlyUI;
+
 function canEncodeCashFlow() {
+    if (isAuditor()) return false;
     return isAdmin() || isRegistrar();
 }
 window.canEncodeCashFlow = canEncodeCashFlow;
@@ -534,6 +600,21 @@ function findStudent(id) {
         String(s.lrn) === strId
     ) || null;
 }
+
+function normalizeStudentNames(s) {
+    if (!s || typeof s !== 'object') return s;
+    const toUpper = (v) => (typeof v === 'string' ? v.trim().toUpperCase() : '');
+    if (s.lastName !== undefined && s.lastName !== null) s.lastName = toUpper(s.lastName);
+    if (s.firstName !== undefined && s.firstName !== null) s.firstName = toUpper(s.firstName);
+    if (s.middleName !== undefined && s.middleName !== null) s.middleName = toUpper(s.middleName);
+    if (s.suffix !== undefined && s.suffix !== null) s.suffix = toUpper(s.suffix);
+    if (s.extension !== undefined && s.extension !== null) s.extension = toUpper(s.extension);
+    if (s.fullName !== undefined && s.fullName !== null && typeof s.fullName === 'string') {
+        s.fullName = toUpper(s.fullName);
+    }
+    return s;
+}
+window.normalizeStudentNames = normalizeStudentNames;
 
 // ======================== DATA LAYER & COHORT SEEDING ========================
 
@@ -1491,6 +1572,7 @@ function loadStudents() {
     }
 
     students.forEach(s => {
+        normalizeStudentNames(s);
         enforceDeletedDocs(s);
         enforceDeletedPhoto(s);
         syncStudentDocsFromStore(s);
@@ -1779,6 +1861,14 @@ function showApp(user) {
         document.documentElement.classList.remove('role-teacher');
     }
 
+    if (isAuditor()) {
+        document.body.classList.add('role-auditor');
+        document.documentElement.classList.add('role-auditor');
+    } else {
+        document.body.classList.remove('role-auditor');
+        document.documentElement.classList.remove('role-auditor');
+    }
+
     const userEl = document.getElementById('loggedInUser');
     if (userEl) userEl.textContent = currentUser.displayName || (isAdmin() ? 'NI\u00D1O ALOYSIUS B. COLEGADO' : 'CARRELLE B. COLEGADO');
     const roleEl = document.getElementById('loggedInRole');
@@ -1799,6 +1889,9 @@ function showApp(user) {
                 avatarEl.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#dbeafe; color:#1e40af; display:flex; align-items:center; justify-content:center; font-size:1.25rem; font-weight:700;"><i class="fas fa-chalkboard-teacher"></i></div>';
                 avatarEl.classList.remove('has-image');
             }
+        } else if (isAuditor()) {
+            avatarEl.innerHTML = '<div style="width:100%; height:100%; border-radius:50%; background:#ecfeff; color:#0e7490; display:flex; align-items:center; justify-content:center; font-size:1.25rem; font-weight:700;"><i class="fas fa-user-shield"></i></div>';
+            avatarEl.classList.remove('has-image');
         } else {
             avatarEl.innerHTML = '<img src="president-avatar.jpg" alt="' + (currentUser.displayName || 'President') + '" class="president-avatar-img" width="48" height="48" loading="eager" decoding="sync">';
             avatarEl.classList.add('has-image');
@@ -1829,6 +1922,7 @@ function showApp(user) {
     try { setGlobalSchoolYear('2026-2027', true); } catch (e) {}
     try { refreshAll(); } catch (e) {}
     try { updatePayrollArchivesBadge(); } catch (e) {}
+    try { applyAuditorReadOnlyUI(); } catch (e) {}
 
     // Restore current active page on refresh / F5 within active session
     let savedPage = 'dashboard';
@@ -1961,6 +2055,8 @@ function navigateTo(pageId) {
             breadcrumbEl.textContent = (pageId === 'add-student' && isEditing) ? 'Edit Student Record' : pageTitles[pageId];
         }
     } catch(e) {}
+
+    try { applyAuditorReadOnlyUI(); } catch(e) {}
 
     const sidebar = document.getElementById('sidebar');
     if (sidebar) sidebar.classList.remove('open');
@@ -2230,6 +2326,7 @@ function openEnrollStudentTab() {
     if (formSy) formSy.value = (typeof currentSchoolYear !== 'undefined' && currentSchoolYear) ? currentSchoolYear : '2026-2027';
     window._skipNextAddStudentReset = true;
     navigateTo('add-student');
+    try { applyAuditorReadOnlyUI(); } catch(e) {}
     const breadcrumbEl = document.getElementById('topUtilityPageTitle');
     if (breadcrumbEl) breadcrumbEl.textContent = 'Enroll Student';
     window.scrollTo(0, 0);
@@ -2377,6 +2474,7 @@ function updatePromotePagePreview() {
 window.updatePromotePagePreview = updatePromotePagePreview;
 
 function executeBatchPromotionFromPage() {
+    if (guardAuditorReadOnly('promoting students')) return;
     const sourceSy = document.getElementById('promotePageSourceSY')?.value;
     const targetSy = document.getElementById('promotePageTargetSY')?.value;
 
@@ -2404,6 +2502,7 @@ function executeBatchPromotionFromPage() {
 window.executeBatchPromotionFromPage = executeBatchPromotionFromPage;
 
 function executeBatchPromotion() {
+    if (guardAuditorReadOnly('promoting students')) return;
     const sourceSy = document.getElementById('promoteSourceSY')?.value;
     const targetSy = document.getElementById('promoteTargetSY')?.value;
 
@@ -3390,6 +3489,7 @@ function isStudentArchived(s) {
 window.isStudentArchived = isStudentArchived;
 
 function archiveStudent(id) {
+    if (guardAuditorReadOnly('archiving student records')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Teacher account has view-only permissions.', 'warning');
         return;
@@ -3413,6 +3513,7 @@ function archiveStudent(id) {
 window.archiveStudent = archiveStudent;
 
 function restoreStudent(id) {
+    if (guardAuditorReadOnly('restoring archived records')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Teacher account has view-only permissions.', 'warning');
         return;
@@ -4686,6 +4787,7 @@ function renderDocPreview(prefix, doc) {
 window.activeProfileDocPrefix = null;
 
 window.triggerDocUploadFromProfile = function(prefix) {
+    if (guardAuditorReadOnly('uploading documents')) return;
     window.activeProfileDocPrefix = prefix;
     const input = document.getElementById('profileDirectDocInput');
     if (input) {
@@ -4695,6 +4797,7 @@ window.triggerDocUploadFromProfile = function(prefix) {
 };
 
 window.handleDirectDocUpload = function(event) {
+    if (guardAuditorReadOnly('uploading documents')) return;
     const input = event.target;
     const file = input && input.files && input.files[0];
     if (!file) return;
@@ -4766,6 +4869,7 @@ window.handleDirectDocUpload = function(event) {
 };
 
 window.deleteDocFromProfile = function(prefix) {
+    if (guardAuditorReadOnly('deleting documents')) return;
     const s = findStudent(currentViewId);
     if (!s) return;
     const titles = {
@@ -4967,6 +5071,7 @@ window.captureProfileDirectPhoto = function() {
 };
 
 window.deletePhotoFromProfile = function() {
+    if (guardAuditorReadOnly('deleting student photos')) return;
     const s = findStudent(currentViewId);
     if (!s) return;
 
@@ -5747,6 +5852,7 @@ window.realPrintSOAModal = printSOAModal;
 window.fullPrintSOAModal = printSOAModal;
 
 function toggleSOAEditMode() {
+    if (guardAuditorReadOnly('editing Statement of Account records')) return;
     const s = findStudent(currentSOAStudentId);
     if (!s) return;
 
@@ -5916,6 +6022,7 @@ function proceedToggleSOAEditMode(s) {
 window.proceedToggleSOAEditMode = proceedToggleSOAEditMode;
 
 function updateSOAPaymentField(idx, field, value) {
+    if (guardAuditorReadOnly('editing SOA payment records')) return;
     const s = findStudent(currentSOAStudentId);
     if (!s || !Array.isArray(s.payments) || !s.payments[idx]) return;
     s.payments[idx][field] = value;
@@ -5925,6 +6032,7 @@ function updateSOAPaymentField(idx, field, value) {
 window.updateSOAPaymentField = updateSOAPaymentField;
 
 function deleteSOAPaymentRow(idx) {
+    if (guardAuditorReadOnly('deleting SOA payment records')) return;
     const s = findStudent(currentSOAStudentId);
     if (!s || !Array.isArray(s.payments) || !s.payments[idx]) return;
 
@@ -5995,6 +6103,7 @@ function proceedDeleteSOAPaymentRow(s, idx, p, pTitle, pAmt) {
 window.deleteSOAPaymentRow = deleteSOAPaymentRow;
 
 function addSOAPaymentRow() {
+    if (guardAuditorReadOnly('adding SOA payment records')) return;
     const s = findStudent(currentSOAStudentId);
     if (!s) return;
     if (!Array.isArray(s.payments)) s.payments = [];
@@ -6034,6 +6143,7 @@ function onQuickDiscountChange() {
 }
 
 function saveQuickTuitionSettings() {
+    if (guardAuditorReadOnly('modifying tuition settings')) return;
     const s = findStudent(currentSOAStudentId);
     if (!s) return;
 
@@ -6072,6 +6182,7 @@ function proceedSaveQuickTuitionSettings(s) {
 let pendingAdminAuthCallback = null;
 
 function requestAdminAuth(onSuccess, actionTitle, actionDescription, forcePrompt = false) {
+    if (guardAuditorReadOnly(actionTitle ? actionTitle.toLowerCase() : 'modifying system records')) return;
     if (!forcePrompt && isAdmin()) {
         if (typeof onSuccess === 'function') onSuccess();
         return;
@@ -6163,6 +6274,7 @@ function executeAdminAuth() {
 window.executeAdminAuth = executeAdminAuth;
 
 function handleImportClick() {
+    if (guardAuditorReadOnly('importing student data')) return;
     if (!isAdmin()) {
         requestAdminAuth(() => {
             const input = document.getElementById('importFileInput');
@@ -6176,6 +6288,10 @@ function handleImportClick() {
 window.handleImportClick = handleImportClick;
 
 function editStudent(id) {
+    if (guardAuditorReadOnly('editing student records')) {
+        viewStudent(id);
+        return;
+    }
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Teacher account has view-only permissions. Modifying student records is restricted.', 'info');
         viewStudent(id);
@@ -6217,10 +6333,10 @@ function proceedEditStudent(s) {
     setVal('escGrantee', (s.escGrantee || 'NO').toUpperCase());
     setVal('escNumber', s.escNumber || '');
 
-    setVal('lastName', s.lastName);
-    setVal('firstName', s.firstName);
-    setVal('middleName', s.middleName || '');
-    setVal('suffix', s.suffix || '');
+    setVal('lastName', (s.lastName || '').toUpperCase());
+    setVal('firstName', (s.firstName || '').toUpperCase());
+    setVal('middleName', (s.middleName || '').toUpperCase());
+    setVal('suffix', (s.suffix || '').toUpperCase());
     setVal('gradeLevel', s.gradeLevel);
     setVal('section', s.section);
     setVal('gender', s.gender);
@@ -6410,6 +6526,7 @@ function proceedEditStudent(s) {
 // ======================== DELETE MODAL & EXECUTION ========================
 
 function confirmDelete(id) {
+    if (guardAuditorReadOnly('deleting student records')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Teacher account has view-only permissions. Deleting records is strictly prohibited.', 'warning');
         return;
@@ -6440,6 +6557,7 @@ function proceedConfirmDelete(s) {
 }
 
 function executeConfirmDelete() {
+    if (guardAuditorReadOnly('deleting student records')) return;
     if (!deleteTargetId) return;
 
     const target = findStudent(deleteTargetId);
@@ -7837,6 +7955,26 @@ function initForm() {
     const form = document.getElementById('studentForm');
     if (!form) return;
 
+    ['lastName', 'firstName', 'middleName'].forEach(fieldId => {
+        const el = document.getElementById(fieldId);
+        if (el && !el.dataset.upperBound) {
+            el.dataset.upperBound = '1';
+            el.addEventListener('input', () => {
+                const start = el.selectionStart;
+                const end = el.selectionEnd;
+                const upper = el.value.toUpperCase();
+                if (el.value !== upper) {
+                    el.value = upper;
+                    try {
+                        if (typeof start === 'number' && typeof end === 'number') {
+                            el.setSelectionRange(start, end);
+                        }
+                    } catch (e) {}
+                }
+            });
+        }
+    });
+
     const dobInput = document.getElementById('dateOfBirth');
     if (dobInput) {
         dobInput.addEventListener('change', () => {
@@ -7883,6 +8021,7 @@ function initForm() {
     let isSubmittingStudentForm = false;
     form.onsubmit = (e) => {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
+        if (guardAuditorReadOnly('enrolling or editing students')) return false;
         if (isSubmittingStudentForm) return false;
         isSubmittingStudentForm = true;
         const submitBtnEl = document.getElementById('btnSubmitForm');
@@ -7890,8 +8029,8 @@ function initForm() {
         try {
             const lrnEl = document.getElementById('lrn');
             const lrnVal = (lrnEl ? lrnEl.value : '').trim();
-            const lastName = (document.getElementById('lastName')?.value || '').trim();
-            const firstName = (document.getElementById('firstName')?.value || '').trim();
+            const lastName = (document.getElementById('lastName')?.value || '').trim().toUpperCase();
+            const firstName = (document.getElementById('firstName')?.value || '').trim().toUpperCase();
             const gradeLevel = document.getElementById('gradeLevel')?.value || '7';
             const section = (document.getElementById('section')?.value || (GRADE_SECTIONS[document.getElementById('gradeLevel')?.value] || 'Jade')).trim();
 
@@ -7931,7 +8070,7 @@ function initForm() {
                     formData.isJhsFinisher = true;
                     formData.completionSchoolYear = prev.completionSchoolYear || formData.schoolYear;
                 }
-                const updated = { ...prev, ...formData, id: prev.id, dateModified: new Date().toISOString() };
+                const updated = normalizeStudentNames({ ...prev, ...formData, id: prev.id, dateModified: new Date().toISOString() });
                 students[index] = updated;
                 if (updated.photo) {
                     unmarkPhotoDeleted(updated);
@@ -8238,10 +8377,10 @@ function collectFormData() {
         schoolYear: formSy,
         escGrantee: getV('escGrantee') || 'NO',
         escNumber: getV('escNumber'),
-        lastName: getV('lastName'),
-        firstName: getV('firstName'),
-        middleName: getV('middleName'),
-        suffix: getV('suffix'),
+        lastName: getV('lastName').toUpperCase(),
+        firstName: getV('firstName').toUpperCase(),
+        middleName: getV('middleName').toUpperCase(),
+        suffix: getV('suffix').toUpperCase(),
         gradeLevel: getV('gradeLevel') || '7',
         section: getV('section') || (GRADE_SECTIONS[getV('gradeLevel')] || 'Jade'),
         gender: getV('gender') || 'Male',
@@ -8502,6 +8641,7 @@ window.toggleAdminPassVisibility = toggleAdminPassVisibility;
 // ======================== PAYMENT INSTALLMENT MODAL WORKFLOW ========================
 
 function showAddPaymentModal() {
+    if (guardAuditorReadOnly('recording payment installments')) return;
     const s = findStudent(currentSOAStudentId);
     if (!s) {
         showToast('Please select a student Statement of Account first.', 'warning');
@@ -8530,6 +8670,7 @@ function showAddPaymentModal() {
 window.showAddPaymentModal = showAddPaymentModal;
 
 function submitInstallmentPayment() {
+    if (guardAuditorReadOnly('recording payment installments')) return;
     const s = findStudent(currentSOAStudentId);
     if (!s) return;
 
@@ -8612,6 +8753,7 @@ function clearActivities() {
 window.clearActivities = clearActivities;
 
 function confirmClearActivities() {
+    if (guardAuditorReadOnly('clearing activity logs')) return;
     // Only Administrator accounts can clear history
     requestAdminAuth(() => {
         if (confirm('Are you sure you want to permanently clear all Current Activities logs? This action cannot be undone.')) {
@@ -9113,10 +9255,10 @@ function mapRawToStudent(raw) {
         schoolYear: sy,
         escGrantee: esc,
         escNumber: clean.escnumber || (esc === 'YES' ? ('ESC-' + lrn) : ''),
-        lastName: (lastName || 'Student').trim(),
-        firstName: (firstName || 'Record').trim(),
-        middleName: middleName.trim(),
-        suffix: suffix.trim(),
+        lastName: (lastName || 'STUDENT').trim().toUpperCase(),
+        firstName: (firstName || 'RECORD').trim().toUpperCase(),
+        middleName: middleName.trim().toUpperCase(),
+        suffix: suffix.trim().toUpperCase(),
         gradeLevel: grade,
         section: section.trim(),
         gender: gender,
@@ -9183,6 +9325,7 @@ function processImportedRecords(records) {
         if (!s.schoolYear) s.schoolYear = currentSchoolYear || '2026-2027';
         if (!s.tuitionFee) s.tuitionFee = DEFAULT_BASE_TUITION;
         if (!s.payments) s.payments = [];
+        normalizeStudentNames(s);
 
         if (existingIdx !== -1) {
             students[existingIdx] = { ...students[existingIdx], ...s, dateModified: new Date().toISOString() };
@@ -9199,6 +9342,10 @@ function processImportedRecords(records) {
 }
 
 function importData(e) {
+    if (guardAuditorReadOnly('importing student data')) {
+        if (e && e.target) e.target.value = '';
+        return;
+    }
     const file = e.target.files[0];
     if (!file) return;
 
@@ -9728,7 +9875,7 @@ function renderCashFlowTable(list) {
                 <i class="fas fa-eye"></i>
             </button>
         `;
-        if (typeof isTeacher !== 'function' || !isTeacher()) {
+        if ((typeof isTeacher !== 'function' || !isTeacher()) && (typeof isAuditor !== 'function' || !isAuditor())) {
             actionBtns += `
                 <button type="button" class="btn-icon edit" title="Edit Transaction" onclick="openNewCashFlowModal('${item.id}')" style="background:#eff6ff; color:#2563eb;">
                     <i class="fas fa-edit"></i>
@@ -9756,7 +9903,7 @@ function renderCashFlowTable(list) {
                     ${item.remarks ? `<div style="color: #64748b; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.remarks)}">${escapeHtml(item.remarks)}</div>` : ''}
                 </td>
                 <td>
-                    <div style="font-weight: 500; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.entity)}">${escapeHtml(item.entity)}</div>
+                    <div style="font-weight: 500; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml((isIn && (item.studentId || matchStudentForCashFlow(item.entity, item.schoolYear, item.studentId))) ? String(item.entity || '').toUpperCase() : item.entity)}">${escapeHtml((isIn && (item.studentId || matchStudentForCashFlow(item.entity, item.schoolYear, item.studentId))) ? String(item.entity || '').toUpperCase() : item.entity)}</div>
                 </td>
                 <td style="text-align:center;">
                     <span style="display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding: 2px 5px; border-radius: 4px; background: #f1f5f9; color: #475569; font-weight: 600;" title="${escapeHtml(item.method || 'Cash')}">
@@ -9795,6 +9942,7 @@ function setCashFlowDateQuick(range) {
 }
 
 function openNewCashFlowModal(editId = null) {
+    if (guardAuditorReadOnly('encoding or editing cash flow transactions')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot encode cash flow transactions.', 'warning');
         return;
@@ -10401,6 +10549,8 @@ function handleSaveCashFlow(e) {
     const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true });
 
     const matchedStudent = (type === 'IN') ? matchStudentForCashFlow(entity, schoolYear, selectedStudentId) : null;
+    const payerTypeVal = document.getElementById('cfPayerType')?.value || '';
+    const finalEntity = (matchedStudent || payerTypeVal === 'enrolled' || payerTypeVal === 'former') ? entity.toUpperCase() : entity;
 
     const cfEditIdVal = document.getElementById('cfEditId')?.value;
     const entries = getCashFlowEntries();
@@ -10414,7 +10564,7 @@ function handleSaveCashFlow(e) {
             entries[existingIdx].schoolYear = schoolYear;
             entries[existingIdx].category = category;
             entries[existingIdx].refNo = refNo;
-            entries[existingIdx].entity = entity;
+            entries[existingIdx].entity = finalEntity;
             entries[existingIdx].amount = amountVal;
             entries[existingIdx].method = method;
             entries[existingIdx].receivedBy = receivedBy;
@@ -10471,7 +10621,7 @@ function handleSaveCashFlow(e) {
         schoolYear: schoolYear,
         category: category,
         refNo: refNo,
-        entity: entity,
+        entity: finalEntity,
         amount: amountVal,
         method: method,
         receivedBy: receivedBy,
@@ -10530,6 +10680,7 @@ function handleSaveCashFlow(e) {
 }
 
 function deleteCashFlowEntry(id) {
+    if (guardAuditorReadOnly('deleting cash flow transactions')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot delete cash flow transactions.', 'warning');
         return;
@@ -11035,6 +11186,7 @@ function printCashFlowVoucher(id) {
 }
 
 function handleImportCashFlowClick() {
+    if (guardAuditorReadOnly('importing cash flow data')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot import cash transactions.', 'warning');
         return;
@@ -11044,6 +11196,10 @@ function handleImportCashFlowClick() {
 }
 
 function importCashFlowFile(event) {
+    if (guardAuditorReadOnly('importing cash flow data')) {
+        if (event && event.target) event.target.value = '';
+        return;
+    }
     const file = event.target.files && event.target.files[0];
     if (!file) return;
 
@@ -11578,9 +11734,14 @@ function renderPromissoryClearanceTable() {
         const ov = item.override || {};
         const countdownHtml = getCountdownBadge(ov.dueDate);
 
+        const isUserAuditor = (typeof isAuditor === 'function' && isAuditor());
         let actionBtns = isUserTeacher ? `
             <button type="button" class="btn-icon" onclick="viewStudent('${item.id}')" title="View Learner Profile" style="background:#f1f5f9; color:#0b2545; width:21px; height:21px; border-radius:3px; font-size:0.62rem; margin:0 1px;">
                 <i class="fas fa-eye"></i>
+            </button>
+        ` : (isUserAuditor ? `
+            <button type="button" class="btn-icon soa" onclick="openSOAModal('${item.id}')" title="View Statement of Account" style="background:#ecfdf5; color:#15803d; width:21px; height:21px; border-radius:3px; font-size:0.62rem; margin:0 1px;">
+                <i class="fas fa-file-invoice-dollar"></i>
             </button>
         ` : `
             <button type="button" class="btn-icon soa" onclick="openSOAModal('${item.id}')" title="View Statement of Account" style="background:#ecfdf5; color:#15803d; width:21px; height:21px; border-radius:3px; font-size:0.62rem; margin:0 1px;">
@@ -11592,7 +11753,7 @@ function renderPromissoryClearanceTable() {
             <button type="button" class="btn-icon delete" onclick="revokeClearanceOverrideById('${item.id}')" title="Revoke Clearance Override (Admin Authorization Required)" style="background:#fee2e2; color:#dc2626; width:21px; height:21px; border-radius:3px; font-size:0.62rem; margin:0 1px;">
                 <i class="fas fa-trash-alt"></i>
             </button>
-        `;
+        `);
 
         const balanceCell = isUserTeacher ? '' : `
             <td class="text-right text-danger" style="font-weight:700; font-size:0.69rem;">
@@ -11703,7 +11864,8 @@ function filterClearanceTable() {
                 </span>`;
         }
 
-        // Action buttons: Teacher sees View Profile; Admin and Registrar see SOA and Override buttons
+        // Action buttons: Teacher sees View Profile; Auditor sees View & SOA; Admin and Registrar see SOA and Override buttons
+        const isUserAuditor = (typeof isAuditor === 'function' && isAuditor());
         let actionsHtml = '';
         if (isUserTeacher) {
             actionsHtml = `
@@ -11713,21 +11875,23 @@ function filterClearanceTable() {
             `;
         } else {
             let overrideBtn = '';
-            if (item.isOverridden) {
-                overrideBtn = `
-                    <button type="button" class="btn-icon edit" onclick="openClearanceOverrideModal('${item.id}')" title="Edit Override Terms or Promised Date" style="background:#fef3c7; color:#d97706; width:26px; height:26px; border-radius:4px; font-size:0.76rem; margin:0 2px;">
-                        <i class="fas fa-user-edit"></i>
-                    </button>
-                    <button type="button" class="btn-icon delete" onclick="revokeClearanceOverrideById('${item.id}')" title="Revoke Clearance Override (Admin Authorization Required)" style="background:#fee2e2; color:#dc2626; width:26px; height:26px; border-radius:4px; font-size:0.76rem; margin:0 2px;">
-                        <i class="fas fa-trash-alt"></i>
-                    </button>
-                `;
-            } else if (item.remainingBalance > 0) {
-                overrideBtn = `
-                    <button type="button" class="btn-icon" onclick="openClearanceOverrideModal('${item.id}')" title="Authorize Exam Clearance Override (Promissory Note / Partial Payment)" style="background:#e0f2fe; color:#0284c7; width:26px; height:26px; border-radius:4px; font-size:0.76rem; margin:0 2px;">
-                        <i class="fas fa-user-shield"></i>
-                    </button>
-                `;
+            if (!isUserAuditor) {
+                if (item.isOverridden) {
+                    overrideBtn = `
+                        <button type="button" class="btn-icon edit" onclick="openClearanceOverrideModal('${item.id}')" title="Edit Override Terms or Promised Date" style="background:#fef3c7; color:#d97706; width:26px; height:26px; border-radius:4px; font-size:0.76rem; margin:0 2px;">
+                            <i class="fas fa-user-edit"></i>
+                        </button>
+                        <button type="button" class="btn-icon delete" onclick="revokeClearanceOverrideById('${item.id}')" title="Revoke Clearance Override (Admin Authorization Required)" style="background:#fee2e2; color:#dc2626; width:26px; height:26px; border-radius:4px; font-size:0.76rem; margin:0 2px;">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    `;
+                } else if (item.remainingBalance > 0) {
+                    overrideBtn = `
+                        <button type="button" class="btn-icon" onclick="openClearanceOverrideModal('${item.id}')" title="Authorize Exam Clearance Override (Promissory Note / Partial Payment)" style="background:#e0f2fe; color:#0284c7; width:26px; height:26px; border-radius:4px; font-size:0.76rem; margin:0 2px;">
+                            <i class="fas fa-user-shield"></i>
+                        </button>
+                    `;
+                }
             }
             actionsHtml = `
                 <button type="button" class="btn-icon soa" onclick="openSOAModal('${item.id}')" title="View Student Statement of Account" style="background:#ecfdf5; color:#15803d; width:26px; height:26px; border-radius:4px; font-size:0.76rem; margin:0 2px;">
@@ -11768,6 +11932,7 @@ function filterClearanceTable() {
 
 // Clearance Override Modal Handlers
 function openClearanceOverrideModal(studentId) {
+    if (guardAuditorReadOnly('granting or editing clearance overrides')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Only School President and Registrar/Accounting accounts can override student exam clearance.', 'warning');
         return;
@@ -11853,6 +12018,7 @@ function closeClearanceOverrideModal() {
 
 function handleSaveClearanceOverride(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (guardAuditorReadOnly('saving clearance overrides')) return;
 
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot grant clearance overrides.', 'warning');
@@ -11925,6 +12091,7 @@ function handleRevokeClearanceOverride() {
 }
 
 function revokeClearanceOverrideById(studentId) {
+    if (guardAuditorReadOnly('revoking clearance overrides')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot revoke clearance overrides.', 'warning');
         return;
@@ -11983,6 +12150,7 @@ function proceedRevokeClearanceOverride(s) {
 }
 
 function revokeAllClearanceOverrides() {
+    if (guardAuditorReadOnly('revoking clearance overrides')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot revoke clearance overrides.', 'warning');
         return;
@@ -12685,6 +12853,7 @@ function savePayrollEmployees(list) {
 }
 
 function updateEmployeeDays(empId, cutoff, value) {
+    if (guardAuditorReadOnly('modifying payroll attendance')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot modify attendance records.', 'warning');
         return;
@@ -12720,6 +12889,7 @@ function updateEmployeeBonus(empId, value) {
 }
 
 function updateEmployeeBonusAmount(empId, value) {
+    if (guardAuditorReadOnly('modifying payroll bonus amounts')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot modify bonus/incentive amounts.', 'warning');
         return;
@@ -12737,6 +12907,7 @@ function updateEmployeeBonusAmount(empId, value) {
 }
 
 function updateEmployeeBonusType(empId, value) {
+    if (guardAuditorReadOnly('modifying payroll bonus types')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot modify bonus/incentive types.', 'warning');
         return;
@@ -12752,6 +12923,7 @@ function updateEmployeeBonusType(empId, value) {
 }
 
 function updateEmployeeBonusRemarks(empId, value) {
+    if (guardAuditorReadOnly('modifying payroll remarks')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot modify remarks.', 'warning');
         return;
@@ -12810,6 +12982,7 @@ function refreshPayrollPage() {
 }
 
 function updateEmployeeRemarks(empId, value) {
+    if (guardAuditorReadOnly('modifying employee remarks')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot modify employee remarks.', 'warning');
         return;
@@ -12979,7 +13152,7 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
         return;
     }
 
-    const isUserTeacher = (typeof isTeacher === 'function' && isTeacher());
+    const isUserTeacher = (typeof isTeacher === 'function' && isTeacher()) || (typeof isAuditor === 'function' && isAuditor());
 
     tbody.innerHTML = list.map((emp, idx) => {
         const rate = Number(emp.dailyRate) || 363.60;
@@ -13200,6 +13373,7 @@ function recalcEmployeeModalSalary() {
 }
 
 function openNewEmployeeModal(editId = null) {
+    if (guardAuditorReadOnly('encoding or editing employee payroll records')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot encode or modify employee payroll records.', 'warning');
         return;
@@ -13293,6 +13467,7 @@ function updatePayoutPreviews(val) {
 
 function handleSaveEmployee(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (guardAuditorReadOnly('saving employee records')) return;
 
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot encode or edit employees.', 'warning');
@@ -13426,6 +13601,7 @@ function handleSaveEmployee(e) {
 }
 
 function deletePayrollEmployee(id) {
+    if (guardAuditorReadOnly('deleting employee records')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot delete employee records.', 'warning');
         return;
@@ -14292,6 +14468,7 @@ function renderTeachersPage(list) {
             `;
         } else {
             const isUserTeacher = typeof isTeacher === 'function' && isTeacher();
+            const isUserAuditor = typeof isAuditor === 'function' && isAuditor();
             cardsGrid.innerHTML = list.map(emp => {
                 const initials = (emp.name || 'T').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
                 const photoSrc = emp.photo || '';
@@ -14300,21 +14477,21 @@ function renderTeachersPage(list) {
                     ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name)}" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">`
                     : `<span style="font-weight:700; font-size:1.4rem; color:var(--primary);">${initials}</span>`;
 
-                const editBtnHtml = (isUserTeacher && isLocked)
+                const editBtnHtml = isUserAuditor ? '' : ((isUserTeacher && isLocked)
                     ? `<button type="button" class="btn-sm btn-secondary" onclick="handleLockedTeacherEdit('${emp.id}')" title="Profile finalized and locked. Coordinate with Administration for edits." style="padding:5px 9px; font-size:0.78rem; background:#f1f5f9; color:#64748b; border-color:#cbd5e1; cursor:not-allowed;">
                         <i class="fas fa-lock"></i> Locked
                        </button>`
                     : `<button type="button" class="btn-sm btn-secondary" onclick="openEditTeacherDetailsModal('${emp.id}')" title="${isUserTeacher ? 'Edit and finalize profile (Editable once)' : 'Edit Teacher\'s Profile & Credentials'}" style="padding:5px 9px; font-size:0.78rem; background:#eff6ff; color:#2563eb; border-color:#93c5fd;">
                         <i class="fas fa-user-edit"></i> Edit${isUserTeacher ? ' (1x)' : ''}
-                       </button>`;
+                       </button>`);
 
-                const photoBtnHtml = (isUserTeacher && isLocked)
+                const photoBtnHtml = isUserAuditor ? '' : ((isUserTeacher && isLocked)
                     ? `<button type="button" class="btn-sm btn-secondary" onclick="handleLockedTeacherPhoto('${emp.id}')" title="Photo finalized and locked" style="padding:5px 9px; font-size:0.78rem; background:#f1f5f9; color:#64748b; border-color:#cbd5e1; cursor:not-allowed;">
                         <i class="fas fa-lock"></i> Photo
                        </button>`
                     : `<button type="button" class="btn-sm btn-secondary" onclick="openTeacherPhotoModal('${emp.id}')" title="Upload / change photo" style="padding:5px 9px; font-size:0.78rem;">
                         <i class="fas fa-camera"></i> Photo
-                       </button>`;
+                       </button>`);
 
                 const statusBadgeHtml = isLocked
                     ? `<span class="status-badge" style="background:#fef3c7; color:#92400e; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:12px; border:1px solid #fde68a;" title="Profile finalized and locked from further edits"><i class="fas fa-lock"></i> Finalized</span>`
@@ -14377,6 +14554,7 @@ function renderTeachersPage(list) {
             tbody.innerHTML = `<tr><td colspan="9" style="text-align:center; padding:32px; color:#64748b;">No teacher records found.</td></tr>`;
         } else {
             const isUserTeacher = typeof isTeacher === 'function' && isTeacher();
+            const isUserAuditor = typeof isAuditor === 'function' && isAuditor();
             tbody.innerHTML = list.map((emp, idx) => {
                 const initials = (emp.name || 'T').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
                 const photoSrc = emp.photo || '';
@@ -14385,21 +14563,21 @@ function renderTeachersPage(list) {
                     ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name)}" style="width:24px; height:24px; border-radius:50%; object-fit:cover; border:1px solid #2563eb; cursor:pointer;" onclick="openTeacherProfileModal('${emp.id}')">`
                     : `<div style="width:24px; height:24px; border-radius:50%; background:#e0f2fe; color:#0369a1; font-weight:700; font-size:0.65rem; display:flex; align-items:center; justify-content:center; margin:auto; cursor:pointer;" onclick="openTeacherProfileModal('${emp.id}')">${initials}</div>`;
 
-                const tblEditBtn = (isUserTeacher && isLocked)
+                const tblEditBtn = isUserAuditor ? '' : ((isUserTeacher && isLocked)
                     ? `<button type="button" class="btn-icon" onclick="handleLockedTeacherEdit('${emp.id}')" title="Profile finalized and locked. Coordinate with Administration for edits." style="background:#f1f5f9; color:#94a3b8; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px; cursor:not-allowed;">
                         <i class="fas fa-lock"></i>
                        </button>`
                     : `<button type="button" class="btn-icon edit" onclick="openEditTeacherDetailsModal('${emp.id}')" title="${isUserTeacher ? 'Edit Profile (1x)' : 'Edit Teacher\'s Profile & Credentials'}" style="background:#eff6ff; color:#2563eb; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px;">
                         <i class="fas fa-user-edit"></i>
-                       </button>`;
+                       </button>`);
 
-                const tblPhotoBtn = (isUserTeacher && isLocked)
+                const tblPhotoBtn = isUserAuditor ? '' : ((isUserTeacher && isLocked)
                     ? `<button type="button" class="btn-icon" onclick="handleLockedTeacherPhoto('${emp.id}')" title="Photo finalized and locked" style="background:#f1f5f9; color:#94a3b8; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px; cursor:not-allowed;">
                         <i class="fas fa-lock"></i>
                        </button>`
                     : `<button type="button" class="btn-icon" onclick="openTeacherPhotoModal('${emp.id}')" title="Change Photo" style="background:#f1f5f9; color:#475569; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px;">
                         <i class="fas fa-camera"></i>
-                       </button>`;
+                       </button>`);
 
                 const tblStatusBadge = isLocked
                     ? `<span class="status-badge" style="background:#fef3c7; color:#92400e; font-size:0.63rem; font-weight:700; padding:1.5px 4px;"><i class="fas fa-lock" style="font-size:0.60rem;"></i> Finalized</span>`
@@ -14673,6 +14851,7 @@ function handleLockedTeacherPhoto(empId) {
 window.handleLockedTeacherPhoto = handleLockedTeacherPhoto;
 
 function adminUnlockTeacherProfile(empId) {
+    if (guardAuditorReadOnly('unlocking teacher profiles')) return;
     if (!empId) return;
     const all = getPayrollEmployees();
     const idx = all.findIndex(x => x.id === empId || x.employeeNo === empId);
@@ -14705,6 +14884,7 @@ function adminUnlockTeacherProfile(empId) {
 window.adminUnlockTeacherProfile = adminUnlockTeacherProfile;
 
 function openEditTeacherDetailsModal(empId) {
+    if (guardAuditorReadOnly('editing teacher records')) return;
     const all = getPayrollEmployees();
     const emp = all.find(e => e.id === empId || e.employeeNo === empId);
     if (!emp) return;
@@ -14807,6 +14987,7 @@ function closeEditTeacherDetailsModal() {
 
 function handleSaveTeacherDetails(e) {
     if (e && e.preventDefault) e.preventDefault();
+    if (guardAuditorReadOnly('saving teacher details')) return;
 
     const empId = document.getElementById('editTeacherEmpId').value;
     const all = getPayrollEmployees();
@@ -15037,6 +15218,7 @@ function printTeacherProfile(empId) {
 let teacherPhotoPendingDataUrl = '';
 
 function openTeacherPhotoModal(empId) {
+    if (guardAuditorReadOnly('changing teacher photos')) return;
     const all = getPayrollEmployees();
     const emp = all.find(e => e.id === empId || e.employeeNo === empId);
     if (!emp) return;
@@ -15271,6 +15453,7 @@ function removeTeacherPhotoModalImg() {
 }
 
 function saveTeacherPhotoModal() {
+    if (guardAuditorReadOnly('saving teacher photos')) return;
     const hiddenId = document.getElementById('teacherPhotoModalEmpId')?.value;
     const all = getPayrollEmployees();
     const emp = all.find(e => (hiddenId && (e.id === hiddenId || e.employeeNo === hiddenId)) || (activePhotoUploadEmp && (e.id === activePhotoUploadEmp.id || e.employeeNo === activePhotoUploadEmp.employeeNo)));
@@ -15628,6 +15811,7 @@ function updatePayrollArchivesBadge() {
 let activeArchiveSnapshot = null;
 
 function openSavePayrollModal() {
+    if (guardAuditorReadOnly('saving or locking payroll snapshots')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Only Administrator and Registrar can save or lock payroll records.', 'warning');
         return;
@@ -16302,6 +16486,7 @@ function printPayrollArchive(archiveId) {
 }
 
 function deletePayrollArchive(archiveId) {
+    if (guardAuditorReadOnly('deleting payroll archives')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot delete historical archives.', 'warning');
         return;
@@ -16361,6 +16546,7 @@ function performDeletePayrollArchive(archiveId) {
 }
 
 function deleteAllPayrollArchives() {
+    if (guardAuditorReadOnly('deleting payroll archives')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
         showToast('Access Restricted: Teachers cannot delete historical archives.', 'warning');
         return;
@@ -16675,6 +16861,7 @@ function filterFaceProfilesTable() {
 }
 
 function deleteEnrolledFaceProfile(personId) {
+    if (guardAuditorReadOnly('deleting enrolled face biometrics')) return;
     const Engine = window.MDSJ_FaceEngine;
     if (!Engine) return;
     const enrolled = Engine.findEnrollmentByPersonId(personId);
@@ -16690,6 +16877,7 @@ function deleteEnrolledFaceProfile(personId) {
 }
 
 function openFaceScannerModal(mode = 'AUTO', target = 'ATTENDANCE') {
+    if (target !== 'LOGIN' && guardAuditorReadOnly('recording facial attendance logs')) return;
     const Engine = window.MDSJ_FaceEngine;
     if (!Engine) return;
 
@@ -16960,6 +17148,7 @@ function handleScannerMatchSuccess(enrolledPerson, confidence) {
 }
 
 function openFaceEnrollmentModal(preselectedPersonId = null) {
+    if (guardAuditorReadOnly('enrolling facial biometrics')) return;
     const Engine = window.MDSJ_FaceEngine;
     if (!Engine) return;
 
@@ -17126,6 +17315,7 @@ function showEnrollError(msg) {
 }
 
 function saveFaceEnrollmentSubmit() {
+    if (guardAuditorReadOnly('saving facial biometrics')) return;
     const Engine = window.MDSJ_FaceEngine;
     if (!Engine || !pendingEnrollmentPerson || !pendingEnrollmentEmbedding) {
         showToast('Please capture and analyze a valid face before saving.', 'warning');
