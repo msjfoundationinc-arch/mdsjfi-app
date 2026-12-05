@@ -7907,17 +7907,25 @@ body:has(#page-soa.active) .main-content {
 .soa-hub-table th:nth-child(8), .soa-hub-table td:nth-child(8) { width: 7.5% !important; text-align: center; }
 .soa-hub-table th:nth-child(9), .soa-hub-table td:nth-child(9) { width: 10.5% !important; text-align: center; white-space: nowrap !important; overflow: visible !important; }
 
-/* 5. Daily Cash In & Out Flow Table (#cashFlowTable: 10 cols - Concise 100% Fit) */
-#cashFlowTable th:nth-child(1), #cashFlowTable td:nth-child(1) { width: 9% !important; }
-#cashFlowTable th:nth-child(2), #cashFlowTable td:nth-child(2) { width: 10.5% !important; min-width: 90px !important; text-align: center !important; white-space: nowrap !important; overflow: visible !important; }
-#cashFlowTable th:nth-child(3), #cashFlowTable td:nth-child(3) { width: 9% !important; font-family: monospace; }
-#cashFlowTable th:nth-child(4), #cashFlowTable td:nth-child(4) { width: 16% !important; }
-#cashFlowTable th:nth-child(5), #cashFlowTable td:nth-child(5) { width: 13.5% !important; }
-#cashFlowTable th:nth-child(6), #cashFlowTable td:nth-child(6) { width: 6% !important; text-align: center !important; }
-#cashFlowTable th:nth-child(7), #cashFlowTable td:nth-child(7) { width: 9.5% !important; text-align: right !important; }
-#cashFlowTable th:nth-child(8), #cashFlowTable td:nth-child(8) { width: 7.5% !important; text-align: center !important; }
-#cashFlowTable th:nth-child(9), #cashFlowTable td:nth-child(9) { width: 7.5% !important; text-align: center !important; }
-#cashFlowTable th:nth-child(10), #cashFlowTable td:nth-child(10) { width: 10.5% !important; text-align: center !important; white-space: nowrap !important; overflow: visible !important; }
+/* 5. Daily Cash In & Out Flow Table (#cashFlowTable: 10 cols - Strict Single-Window 100% Fit, Zero Overlap) */
+#cashFlowTable th,
+#cashFlowTable td {
+    min-width: 0 !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+}
+#cashFlowTable th:nth-child(1), #cashFlowTable td:nth-child(1) { width: 9.5% !important; text-align: left !important; }
+#cashFlowTable th:nth-child(2), #cashFlowTable td:nth-child(2) { width: 8.5% !important; text-align: center !important; }
+#cashFlowTable th:nth-child(3), #cashFlowTable td:nth-child(3) { width: 9% !important; font-family: monospace; text-align: left !important; }
+#cashFlowTable th:nth-child(4), #cashFlowTable td:nth-child(4) { width: 17.5% !important; text-align: left !important; }
+#cashFlowTable th:nth-child(5), #cashFlowTable td:nth-child(5) { width: 15% !important; text-align: left !important; }
+#cashFlowTable th:nth-child(6), #cashFlowTable td:nth-child(6) { width: 7.5% !important; text-align: center !important; }
+#cashFlowTable th:nth-child(7), #cashFlowTable td:nth-child(7) { width: 10% !important; text-align: right !important; }
+#cashFlowTable th:nth-child(8), #cashFlowTable td:nth-child(8) { width: 7% !important; text-align: center !important; }
+#cashFlowTable th:nth-child(9), #cashFlowTable td:nth-child(9) { width: 6.5% !important; text-align: center !important; }
+#cashFlowTable th:nth-child(10), #cashFlowTable td:nth-child(10) { width: 9.5% !important; text-align: center !important; }
 
 /* 6. Student Clearance Tables */
 /* 6a. Learners Clearance Roster (#clearanceTable: 9 cols - Concise 100% Fit) */
@@ -8699,7 +8707,7 @@ body.role-teacher #promissoryClearanceTable th:nth-child(9), body.role-teacher #
     vertical-align: middle !important;
 }
 
-/* Daily Cash In & Out Flow Table Typography (Enlarged and Clear) */
+/* Daily Cash In & Out Flow Table Typography (Single-Window Fit, Zero Overlap) */
 #page-cash-flow .table-wrapper {
     overflow-x: hidden !important;
     width: 100% !important;
@@ -8707,23 +8715,27 @@ body.role-teacher #promissoryClearanceTable th:nth-child(9), body.role-teacher #
 }
 #cashFlowTable {
     width: 100% !important;
+    max-width: 100% !important;
     table-layout: fixed !important;
     border-collapse: collapse !important;
 }
 #cashFlowTable thead th {
-    font-size: 0.76rem !important;
+    font-size: 0.65rem !important;
     font-weight: 700 !important;
-    padding: 8px 4px !important;
-    letter-spacing: 0.25px !important;
+    padding: 6px 3px !important;
+    letter-spacing: 0.1px !important;
     background: #0b2545 !important;
     color: #ffffff !important;
     text-transform: uppercase !important;
     user-select: none !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    white-space: nowrap !important;
 }
 #cashFlowTable tbody td {
-    font-size: 0.81rem !important;
-    line-height: 1.25 !important;
-    padding: 5.5px 4px !important;
+    font-size: 0.72rem !important;
+    line-height: 1.2 !important;
+    padding: 4px 3px !important;
     vertical-align: middle !important;
     overflow: hidden !important;
     text-overflow: ellipsis !important;
@@ -8733,55 +8745,63 @@ body.role-teacher #promissoryClearanceTable th:nth-child(9), body.role-teacher #
 #cashFlowTable tbody td div,
 #cashFlowTable tbody td span,
 #cashFlowTable tbody td strong {
-    font-size: 0.81rem !important;
-    line-height: 1.25 !important;
+    font-size: 0.72rem !important;
+    line-height: 1.2 !important;
+    max-width: 100% !important;
 }
 #cashFlowTable tbody td div:nth-child(2) {
-    font-size: 0.71rem !important;
+    font-size: 0.63rem !important;
     line-height: 1.15 !important;
     color: #64748b !important;
 }
 #cashFlowTable .cf-badge {
-    font-size: 0.69rem !important;
+    font-size: 0.62rem !important;
     font-weight: 700 !important;
-    padding: 2.5px 6px !important;
+    padding: 2px 4px !important;
     border-radius: 4px !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
-    gap: 4px !important;
+    gap: 3px !important;
     white-space: nowrap !important;
-    letter-spacing: 0.2px !important;
+    letter-spacing: 0 !important;
     box-sizing: border-box !important;
     max-width: 100% !important;
+    overflow: hidden !important;
 }
 #cashFlowTable .cf-badge i {
-    font-size: 0.65rem !important;
+    font-size: 0.58rem !important;
 }
 #cashFlowTable .status-badge {
-    font-size: 0.71rem !important;
-    padding: 2px 6px !important;
+    font-size: 0.63rem !important;
+    padding: 2px 4px !important;
     font-weight: 700 !important;
     border-radius: 4px !important;
+    max-width: 100% !important;
+    overflow: hidden !important;
+    text-overflow: ellipsis !important;
+    display: inline-block !important;
+    vertical-align: middle !important;
 }
 #cashFlowTable .cf-amount-in,
 #cashFlowTable .cf-amount-out {
-    font-size: 0.82rem !important;
+    font-size: 0.73rem !important;
     font-weight: 700 !important;
 }
 #cashFlowTable td.actions-cell {
     text-align: center !important;
-    overflow: visible !important;
+    overflow: hidden !important;
     white-space: nowrap !important;
-    padding: 2px 1px !important;
+    padding: 2px 2px !important;
 }
 #cashFlowTable td.actions-cell .btn-icon {
-    width: 23px !important;
-    height: 23px !important;
-    min-width: 23px !important;
-    max-width: 23px !important;
-    font-size: 0.70rem !important;
-    margin: 0 1.5px !important;
+    width: 20px !important;
+    height: 20px !important;
+    min-width: 20px !important;
+    max-width: 20px !important;
+    font-size: 0.64rem !important;
+    margin: 0 1px !important;
+    padding: 0 !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;

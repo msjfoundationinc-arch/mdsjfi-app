@@ -1548,13 +1548,31 @@ function loadStudents() {
         }
     });
     saveStudents();
+    try { if (typeof reconcileUserCashFlowInflowsToSOA === 'function') reconcileUserCashFlowInflowsToSOA(); } catch (e) {}
 }
 
 function saveStudents() {
     try {
         localStorage.setItem(DB_KEY, JSON.stringify(students));
     } catch (e) {
-        console.warn('LocalStorage save failed:', e);
+        console.warn('LocalStorage save failed, retrying with compact media strip:', e);
+        try {
+            const compact = (students || []).map(s => {
+                const copy = { ...s };
+                if (copy.photo && typeof copy.photo === 'string' && copy.photo.length > 2000 && copy.photo.startsWith('data:')) {
+                    copy.photo = '';
+                }
+                ['birthCertDoc', 'torDoc', 'studentCardDoc', 'escAnnexDDoc', 'escAnnexFDoc'].forEach(df => {
+                    if (copy[df] && copy[df].data && typeof copy[df].data === 'string' && copy[df].data.length > 2000 && copy[df].data.startsWith('data:')) {
+                        copy[df] = { ...copy[df], data: copy[df].url && !copy[df].url.startsWith('data:') ? copy[df].url : '' };
+                    }
+                });
+                return copy;
+            });
+            localStorage.setItem(DB_KEY, JSON.stringify(compact));
+        } catch (e2) {
+            console.warn('LocalStorage compact save also failed:', e2);
+        }
     }
 }
 
@@ -3234,6 +3252,7 @@ function filterSOAList() {
 window.filterSOAList = filterSOAList;
 
 function refreshSOAPage() {
+    try { if (typeof reconcileUserCashFlowInflowsToSOA === 'function') reconcileUserCashFlowInflowsToSOA(); } catch (e) {}
     const tbody = document.getElementById('soaHubTableBody') || document.getElementById('soaSummaryTableBody');
     if (!tbody) return;
 
@@ -5355,6 +5374,8 @@ function openSOAModal(id) {
         return;
     }
 
+    try { if (typeof reconcileUserCashFlowInflowsToSOA === 'function') reconcileUserCashFlowInflowsToSOA(); } catch (e) {}
+
     const s = findStudent(id);
     if (!s) {
         console.warn('Student record not found for SOA:', id);
@@ -6680,7 +6701,9 @@ function populateProvinceSelect(selectEl, regionVal, selectedVal, placeholder = 
         provs = provObjs.map(p => p.name);
     }
     if (provs.length === 0) {
-        provs = PH_GEO_DATA.getAllProvinces();
+        provs = typeof PH_GEO_DATA.getAllProvinces === 'function'
+            ? PH_GEO_DATA.getAllProvinces()
+            : (typeof PH_GEO_DATA.getProvinces === 'function' ? PH_GEO_DATA.getProvinces() : []);
     }
 
     selectEl.disabled = false;
@@ -8330,7 +8353,7 @@ function resetForm() {
     if (relOtherContainer) relOtherContainer.style.display = 'none';
     if (relOtherInput) relOtherInput.value = '';
 
-    initGeoDropdowns();
+    try { initGeoDropdowns(); } catch (geoErr) { console.warn('initGeoDropdowns warning:', geoErr); }
 }
 
 // ======================== FILTERS & EXPORT/IMPORT ========================
@@ -9680,37 +9703,37 @@ function renderCashFlowTable(list) {
         const formattedAmount = `${sign}&#8369;${formatNumber(item.amount)}`;
 
         // Official Receiver & Encoder formatting
-        let recBadge = '<span style="color:#94a3b8; font-size:0.75rem;">—</span>';
+        let recBadge = '<span style="color:#94a3b8; font-size:0.68rem;">—</span>';
         const rawRec = (item.receivedBy && item.receivedBy !== '—') 
             ? item.receivedBy 
             : (isIn ? (item.encoder && item.encoder.includes('Niño') ? '1. School President' : '2. Registrar/Accounting') : '');
 
         if (rawRec && rawRec !== '—') {
             if (rawRec.includes('President')) {
-                recBadge = '<span class="status-badge" style="background:#e0f2fe; color:#0369a1; font-weight:700; font-size:0.71rem; padding:2px 6px;" title="1. School President"><i class="fas fa-user-tie"></i> Pres.</span>';
+                recBadge = '<span class="status-badge" style="background:#e0f2fe; color:#0369a1; font-weight:700; padding:2px 5px;" title="1. School President"><i class="fas fa-user-tie"></i> Pres.</span>';
             } else if (rawRec.includes('Registrar') || rawRec.includes('Accounting')) {
-                recBadge = '<span class="status-badge" style="background:#fef3c7; color:#92400e; font-weight:700; font-size:0.71rem; padding:2px 6px;" title="2. Registrar / Accounting"><i class="fas fa-cash-register"></i> Reg.</span>';
+                recBadge = '<span class="status-badge" style="background:#fef3c7; color:#92400e; font-weight:700; padding:2px 5px;" title="2. Registrar / Accounting"><i class="fas fa-cash-register"></i> Reg.</span>';
             } else {
-                recBadge = `<span class="status-badge" style="background:#f8fafc; color:#0f172a; font-weight:600; font-size:0.73rem; padding:2px 8px; border-radius:6px; display:inline-block; max-width:130px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; border:1px solid #cbd5e1;" title="${escapeHtml(rawRec)}"><i class="fas fa-user-check" style="color:#059669; margin-right:4px; font-size:0.7rem;"></i>${escapeHtml(rawRec)}</span>`;
+                recBadge = `<span class="status-badge" style="background:#f8fafc; color:#0f172a; font-weight:600; padding:2px 5px; border-radius:4px; display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle; border:1px solid #cbd5e1;" title="${escapeHtml(rawRec)}">${escapeHtml(rawRec)}</span>`;
             }
         }
         const rawEnc = item.encodedBy || (item.encoder && item.encoder.includes('Niño') ? '1. School President' : '2. Registrar/Accounting');
 
         const encBadge = rawEnc.includes('President')
-            ? '<span class="status-badge" style="background:#e0f2fe; color:#0369a1; font-weight:700; font-size:0.71rem; padding:2px 6px;" title="1. School President"><i class="fas fa-user-shield"></i> Pres.</span>'
-            : '<span class="status-badge" style="background:#f1f5f9; color:#334155; font-weight:700; font-size:0.71rem; padding:2px 6px;" title="2. Registrar / Accounting"><i class="fas fa-user-edit"></i> Reg.</span>';
+            ? '<span class="status-badge" style="background:#e0f2fe; color:#0369a1; font-weight:700; padding:2px 5px;" title="1. School President"><i class="fas fa-user-shield"></i> Pres.</span>'
+            : '<span class="status-badge" style="background:#f1f5f9; color:#334155; font-weight:700; padding:2px 5px;" title="2. Registrar / Accounting"><i class="fas fa-user-edit"></i> Reg.</span>';
 
         let actionBtns = `
-            <button type="button" class="btn-icon view" title="View Transaction" onclick="viewCashFlowTransaction('${item.id}')" style="background:#e0f2fe; color:#0284c7; width:24px; height:24px; border-radius:3px; font-size:0.72rem; margin:0 1.5px;">
+            <button type="button" class="btn-icon view" title="View Transaction" onclick="viewCashFlowTransaction('${item.id}')" style="background:#e0f2fe; color:#0284c7;">
                 <i class="fas fa-eye"></i>
             </button>
         `;
         if (typeof isTeacher !== 'function' || !isTeacher()) {
             actionBtns += `
-                <button type="button" class="btn-icon edit" title="Edit Transaction" onclick="openNewCashFlowModal('${item.id}')" style="background:#eff6ff; color:#2563eb; width:23px; height:23px; border-radius:3px; font-size:0.70rem; margin:0 1.5px;">
+                <button type="button" class="btn-icon edit" title="Edit Transaction" onclick="openNewCashFlowModal('${item.id}')" style="background:#eff6ff; color:#2563eb;">
                     <i class="fas fa-edit"></i>
                 </button>
-                <button type="button" class="btn-icon delete" title="Delete Transaction" onclick="deleteCashFlowEntry('${item.id}')" style="background:#fee2e2; color:#dc2626; width:23px; height:23px; border-radius:3px; font-size:0.70rem; margin:0 1.5px;">
+                <button type="button" class="btn-icon delete" title="Delete Transaction" onclick="deleteCashFlowEntry('${item.id}')" style="background:#fee2e2; color:#dc2626;">
                     <i class="fas fa-trash-alt"></i>
                 </button>
             `;
@@ -9719,28 +9742,28 @@ function renderCashFlowTable(list) {
         return `
             <tr data-cf-id="${item.id}">
                 <td>
-                    <div style="font-weight: 600; font-size: 0.81rem; color: #1e293b; line-height: 1.25;">${item.date}</div>
-                    <div style="font-size: 0.71rem; color: #64748b; line-height: 1.15;">${item.time || ''}</div>
+                    <div style="font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.date}</div>
+                    <div style="color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${item.time || ''}</div>
                 </td>
-                <td style="text-align:center; white-space:nowrap; overflow:visible;">
+                <td style="text-align:center;">
                     <span class="${badgeClass}">${badgeIcon} ${badgeText}</span>
                 </td>
                 <td>
-                    <span style="font-family: monospace; font-size: 0.81rem; font-weight: 700; color: #0f172a;">${escapeHtml(item.refNo)}</span>
+                    <span style="font-family: monospace; font-weight: 700; color: #0f172a; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.refNo)}">${escapeHtml(item.refNo)}</span>
                 </td>
                 <td>
-                    <div style="font-weight: 600; color: #1e293b; font-size: 0.81rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.category)}">${escapeHtml(item.category)}</div>
-                    ${item.remarks ? `<div style="font-size: 0.71rem; color: #64748b; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.remarks)}">${escapeHtml(item.remarks)}</div>` : ''}
+                    <div style="font-weight: 600; color: #1e293b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.category)}">${escapeHtml(item.category)}</div>
+                    ${item.remarks ? `<div style="color: #64748b; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.remarks)}">${escapeHtml(item.remarks)}</div>` : ''}
                 </td>
                 <td>
-                    <div style="font-weight: 500; color: #334155; font-size: 0.81rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.entity)}">${escapeHtml(item.entity)}</div>
+                    <div style="font-weight: 500; color: #334155; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="${escapeHtml(item.entity)}">${escapeHtml(item.entity)}</div>
                 </td>
                 <td style="text-align:center;">
-                    <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #f1f5f9; color: #475569; font-size: 0.72rem; font-weight: 600;">
+                    <span style="display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding: 2px 5px; border-radius: 4px; background: #f1f5f9; color: #475569; font-weight: 600;" title="${escapeHtml(item.method || 'Cash')}">
                         ${escapeHtml(item.method || 'Cash')}
                     </span>
                 </td>
-                <td class="text-right ${amtClass}" style="font-size: 0.82rem; font-weight: 700;">
+                <td class="text-right ${amtClass}" style="font-weight: 700;">
                     ${formattedAmount}
                 </td>
                 <td style="text-align:center;">
@@ -10046,6 +10069,11 @@ function onCashFlowTypeSelectChange(type) {
         if (approvedByGroup) approvedByGroup.style.display = 'none';
         if (approvedBySelect) approvedBySelect.required = false;
         if (approvedByCustom) approvedByCustom.required = false;
+        const approvedByTextEl = document.getElementById('cfApprovedByText');
+        if (approvedByTextEl) {
+            approvedByTextEl.required = false;
+            approvedByTextEl.style.display = 'none';
+        }
 
         if (catSelect) {
             catSelect.innerHTML = `
@@ -10109,20 +10137,13 @@ function normalizePersonText(str) {
 }
 
 function matchStudentForCashFlow(entity, schoolYear, explicitStudentId = '') {
-    const normEntity = normalizePersonText(entity);
-    const compactEntity = normEntity.replace(/\s+/g, '');
-
     if (explicitStudentId) {
         const direct = findStudent(explicitStudentId);
-        if (direct) {
-            const directLast = normalizePersonText(direct.lastName).replace(/\s+/g, '');
-            const directFirstToken = (normalizePersonText(direct.firstName).split(' ')[0] || '');
-            if (!compactEntity || (directLast && compactEntity.includes(directLast)) || (directFirstToken && compactEntity.includes(directFirstToken))) {
-                return direct;
-            }
-        }
+        if (direct) return direct;
     }
 
+    const normEntity = normalizePersonText(entity);
+    const compactEntity = normEntity.replace(/\s+/g, '');
     if (!compactEntity) return null;
 
     const candidates = (students || []).slice().sort((a, b) => {
@@ -10282,6 +10303,48 @@ function syncCashFlowEntryToSOA(entry, previousEntry = null) {
     return { student: matchedStudent, synced: true };
 }
 
+function reconcileUserCashFlowInflowsToSOA() {
+    if (window._reconcilingCashFlowToSOA) return false;
+    window._reconcilingCashFlowToSOA = true;
+    let changed = false;
+    try {
+        const entries = getCashFlowEntries();
+        if (!Array.isArray(entries) || entries.length === 0) return false;
+        const seedIds = new Set(
+            (typeof window !== 'undefined' && Array.isArray(window.SEED_CASH_FLOW_DATA))
+                ? window.SEED_CASH_FLOW_DATA.map(s => s && s.id).filter(Boolean)
+                : []
+        );
+
+        let cfChanged = false;
+        entries.forEach(entry => {
+            if (!entry || entry.type !== 'IN') return;
+            const isUserEncoded = !seedIds.has(entry.id) || Boolean(entry.studentId);
+            if (!isUserEncoded) return;
+            const student = matchStudentForCashFlow(entry.entity, entry.schoolYear, entry.studentId);
+            if (!student) return;
+            if (!Array.isArray(student.payments)) student.payments = [];
+            const idx = findMatchingSOAPaymentIndex(student.payments, entry);
+            if (idx === -1) {
+                const res = syncCashFlowEntryToSOA(entry, null);
+                if (res && res.synced) {
+                    changed = true;
+                    cfChanged = true;
+                }
+            }
+        });
+        if (cfChanged) {
+            saveCashFlowEntries(entries);
+        }
+    } catch (e) {
+        console.warn('reconcileUserCashFlowInflowsToSOA warning:', e);
+    } finally {
+        window._reconcilingCashFlowToSOA = false;
+    }
+    return changed;
+}
+window.reconcileUserCashFlowInflowsToSOA = reconcileUserCashFlowInflowsToSOA;
+
 function handleSaveCashFlow(e) {
     if (e && typeof e.preventDefault === 'function') e.preventDefault();
 
@@ -10393,6 +10456,8 @@ function handleSaveCashFlow(e) {
             refreshCashFlowPage();
             if (typeof refreshSOAPage === 'function') refreshSOAPage();
             if (typeof refreshClearancePage === 'function') refreshClearancePage();
+            if (typeof refreshStudentsTable === 'function') refreshStudentsTable();
+            if (typeof refreshDashboard === 'function') refreshDashboard();
             showToast(`Transaction updated successfully${soaNotice}!`, 'success');
             return;
         }
@@ -10458,6 +10523,8 @@ function handleSaveCashFlow(e) {
     refreshCashFlowPage();
     if (typeof refreshSOAPage === 'function') refreshSOAPage();
     if (typeof refreshClearancePage === 'function') refreshClearancePage();
+    if (typeof refreshStudentsTable === 'function') refreshStudentsTable();
+    if (typeof refreshDashboard === 'function') refreshDashboard();
 
     showToast(`Cash ${type === 'IN' ? 'In' : 'Out'} transaction saved successfully${soaSyncNotice}!`, 'success');
 }
