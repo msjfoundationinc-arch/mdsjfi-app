@@ -5716,12 +5716,15 @@ function printSOAModal() {
                 th { background: #0b2545 !important; color: #fff !important; padding: 5px 6px !important; font-size: 10px !important; text-transform: uppercase !important; border: 1px solid #0b2545 !important; vertical-align: middle !important; }
                 td { padding: 4.5px 6px !important; border: 1px solid #cbd5e1 !important; vertical-align: middle !important; word-wrap: break-word !important; overflow-wrap: break-word !important; }
                 tfoot tr td { padding: 5px 6px !important; }
-                .signatures { margin-top: 18px; display: flex; justify-content: space-between; page-break-inside: avoid; break-inside: avoid; }
+                .signatures { margin-top: 14px; display: flex; justify-content: space-between; page-break-inside: avoid; break-inside: avoid; }
                 .sig-box { text-align: center; width: 44%; }
-                .sig-label { font-size: 10.5px; font-weight: bold; color: #334155; margin-bottom: 24px; text-align: left; }
+                .sig-label { font-size: 10.5px; font-weight: bold; color: #334155; margin-bottom: 20px; text-align: left; }
                 .sig-line { border-top: 1.5px solid #000; margin-bottom: 3px; }
                 .sig-name { font-weight: bold; font-size: 12px; }
                 .sig-title { font-size: 10px; color: #475569; }
+                .soa-reminder-footer { margin-top: 14px; padding: 8px 11px; border: 1px solid #cbd5e1; border-left: 3px solid #0b2545; border-radius: 5px; background: #f8fafc; font-size: 9.5px; line-height: 1.35; color: #1e293b; page-break-inside: avoid; break-inside: avoid; }
+                .soa-reminder-footer p { margin: 0; }
+                .soa-reminder-footer p + p { margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cbd5e1; }
                 @media print {
                     @page { size: portrait; margin: 8mm 10mm; }
                     body { margin: 0; padding: 0; }
@@ -5817,6 +5820,11 @@ function printSOAModal() {
             </table>
 
             ${sigHtml}
+
+            <div class="soa-reminder-footer">
+                <p><strong>IMPORTANT:</strong> To avoid any inconvenience in the issuance of examination permits and school clearance, please settle your MDSJFI account on or before the due date. For inquiries or payment verification, please coordinate with the Accounting Office. Thank you for your continued support.</p>
+                <p><strong>MAHALAGANG PAALALA:</strong> Upang maiwasan ang anumang abala sa pagkuha ng examination permit at school clearance, mangyaring bayaran ang inyong balanse sa MDSJFI sa o bago ang due date. Para sa mga katanungan o pagberipika ng bayad, makipag-ugnayan lamang sa Accounting Office. Maraming salamat po sa inyong patuloy na suporta.</p>
+            </div>
 
             <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
             <script>
@@ -13991,63 +13999,69 @@ function printPayrollSummary() {
         payoutPeriodLabel = '15th Day Payout Period (1st - 15th)';
         tableHeadHtml = `
             <tr>
-                <th style="width:4%; text-align:center;">#</th>
-                <th style="width:9%; text-align:center;">Emp No.</th>
-                <th style="width:20%; text-align:left;">Faculty / Employee Name</th>
-                <th style="width:18%; text-align:left;">Position &amp; Subject Assignment</th>
-                <th style="width:10%; text-align:right;">Daily Rate</th>
-                <th style="width:9%; text-align:center;">Days (1st-15th)</th>
-                <th style="width:11%; text-align:right;">15th Payout</th>
+                <th style="width:3.5%; text-align:center;">#</th>
+                <th style="width:7%; text-align:center;">Emp No.</th>
+                <th style="width:17.5%; text-align:left;">Faculty / Employee Name</th>
+                <th style="width:16%; text-align:left;">Position &amp; Subject Assignment</th>
+                <th style="width:8.5%; text-align:right;">Daily Rate</th>
+                <th style="width:7.5%; text-align:center;">Days (1st-15th)</th>
+                <th style="width:10%; text-align:right;">15th Payout</th>
                 <th style="width:9%; text-align:left;">Remarks / Notes</th>
-                <th style="width:10%; text-align:center;">Signature</th>
+                <th style="width:11%; text-align:center;">Signature</th>
+                <th style="width:10%; text-align:center;">Date Received</th>
             </tr>
         `;
     } else if (cutoffFilterVal === '30th') {
         payoutPeriodLabel = '30th Day Payout Period (16th - 30th/31st)';
         tableHeadHtml = `
             <tr>
-                <th style="width:4%; text-align:center;">#</th>
-                <th style="width:9%; text-align:center;">Emp No.</th>
-                <th style="width:20%; text-align:left;">Faculty / Employee Name</th>
-                <th style="width:18%; text-align:left;">Position &amp; Subject Assignment</th>
-                <th style="width:10%; text-align:right;">Daily Rate</th>
-                <th style="width:9%; text-align:center;">Days (16th-30th)</th>
-                <th style="width:11%; text-align:right;">30th Payout</th>
+                <th style="width:3.5%; text-align:center;">#</th>
+                <th style="width:7%; text-align:center;">Emp No.</th>
+                <th style="width:17.5%; text-align:left;">Faculty / Employee Name</th>
+                <th style="width:16%; text-align:left;">Position &amp; Subject Assignment</th>
+                <th style="width:8.5%; text-align:right;">Daily Rate</th>
+                <th style="width:7.5%; text-align:center;">Days (16th-30th)</th>
+                <th style="width:10%; text-align:right;">30th Payout</th>
                 <th style="width:9%; text-align:left;">Remarks / Notes</th>
-                <th style="width:10%; text-align:center;">Signature</th>
+                <th style="width:11%; text-align:center;">Signature</th>
+                <th style="width:10%; text-align:center;">Date Received</th>
             </tr>
         `;
     } else if (cutoffFilterVal === 'bonus') {
         payoutPeriodLabel = 'Official Incentives &amp; Bonus Grant Summary';
         tableHeadHtml = `
             <tr>
-                <th style="width:4%; text-align:center;">#</th>
-                <th style="width:9%; text-align:center;">Emp No.</th>
-                <th style="width:22%; text-align:left;">Faculty / Employee Name</th>
-                <th style="width:20%; text-align:left;">Position &amp; Subject Assignment</th>
-                <th style="width:11%; text-align:center;">Type</th>
-                <th style="width:14%; text-align:right;">Amount to be Given</th>
+                <th style="width:3.5%; text-align:center;">#</th>
+                <th style="width:7.5%; text-align:center;">Emp No.</th>
+                <th style="width:19%; text-align:left;">Faculty / Employee Name</th>
+                <th style="width:17%; text-align:left;">Position &amp; Subject Assignment</th>
+                <th style="width:10%; text-align:center;">Type</th>
+                <th style="width:12%; text-align:right;">Amount to be Given</th>
                 <th style="width:10%; text-align:left;">Remarks / Basis</th>
-                <th style="width:10%; text-align:center;">Signature</th>
+                <th style="width:11%; text-align:center;">Signature</th>
+                <th style="width:10%; text-align:center;">Date Received</th>
             </tr>
         `;
     } else {
         tableHeadHtml = `
             <tr>
                 <th style="width:3%; text-align:center;">#</th>
-                <th style="width:7.5%; text-align:center;">Emp No.</th>
-                <th style="width:18%; text-align:left;">Faculty / Employee Name</th>
-                <th style="width:14.5%; text-align:left;">Position &amp; Subject</th>
-                <th style="width:8%; text-align:right;">Daily Rate</th>
-                <th style="width:8%; text-align:center;">Days Attended</th>
-                <th style="width:9.5%; text-align:right;">15th Payout</th>
-                <th style="width:9.5%; text-align:right;">30th Payout</th>
-                <th style="width:10%; text-align:right;">Total Monthly</th>
-                <th style="width:8%; text-align:left;">Remarks</th>
-                <th style="width:9%; text-align:center;">Signature</th>
+                <th style="width:6%; text-align:center;">Emp No.</th>
+                <th style="width:16%; text-align:left;">Faculty / Employee Name</th>
+                <th style="width:12%; text-align:left;">Position &amp; Subject</th>
+                <th style="width:7.5%; text-align:right;">Daily Rate</th>
+                <th style="width:7%; text-align:center;">Days Attended</th>
+                <th style="width:8.5%; text-align:right;">15th Payout</th>
+                <th style="width:8.5%; text-align:right;">30th Payout</th>
+                <th style="width:9%; text-align:right;">Total Monthly</th>
+                <th style="width:7.5%; text-align:left;">Remarks</th>
+                <th style="width:8%; text-align:center;">Signature</th>
+                <th style="width:7%; text-align:center;">Date Received</th>
             </tr>
         `;
     }
+
+    const blankLineCell = '<span style="border-bottom:1px solid #475569; display:block; width:86%; margin:11px auto 1px auto; height:1px;"></span>';
 
     const rows = list.map((emp, idx) => {
         const rate = Number(emp.dailyRate) || 363.60;
@@ -14065,33 +14079,31 @@ function printPayrollSummary() {
         if (cutoffFilterVal === '15th') {
             return `
                 <tr>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:center;">${idx + 1}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:left;">${escapeHtml(emp.position)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:right;">&#8369;${formatNumber(rate)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:center; font-weight:bold; color:#0369a1;">${d15}d</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:right; font-weight:bold; color:#0369a1;">&#8369;${formatNumber(c15)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:11px; color:#475569; text-align:left;">${escapeHtml(remarks)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:11px; text-align:center;">
-                        <span style="border-bottom:1px solid #64748b; display:inline-block; width:80px; height:18px;"></span>
-                    </td>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td style="font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
+                    <td style="text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
+                    <td style="text-align:left;">${escapeHtml(emp.position)}</td>
+                    <td style="text-align:right;">&#8369;${formatNumber(rate)}</td>
+                    <td style="text-align:center; font-weight:bold; color:#0369a1;">${d15}d</td>
+                    <td style="text-align:right; font-weight:bold; color:#0369a1;">&#8369;${formatNumber(c15)}</td>
+                    <td style="color:#475569; text-align:left;">${escapeHtml(remarks)}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
                 </tr>
             `;
         } else if (cutoffFilterVal === '30th') {
             return `
                 <tr>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:center;">${idx + 1}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:left;">${escapeHtml(emp.position)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:right;">&#8369;${formatNumber(rate)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:center; font-weight:bold; color:#16a34a;">${d30}d</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:right; font-weight:bold; color:#16a34a;">&#8369;${formatNumber(c30)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:11px; color:#475569; text-align:left;">${escapeHtml(remarks)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:11px; text-align:center;">
-                        <span style="border-bottom:1px solid #64748b; display:inline-block; width:80px; height:18px;"></span>
-                    </td>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td style="font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
+                    <td style="text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
+                    <td style="text-align:left;">${escapeHtml(emp.position)}</td>
+                    <td style="text-align:right;">&#8369;${formatNumber(rate)}</td>
+                    <td style="text-align:center; font-weight:bold; color:#16a34a;">${d30}d</td>
+                    <td style="text-align:right; font-weight:bold; color:#16a34a;">&#8369;${formatNumber(c30)}</td>
+                    <td style="color:#475569; text-align:left;">${escapeHtml(remarks)}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
                 </tr>
             `;
         } else if (cutoffFilterVal === 'bonus') {
@@ -14104,34 +14116,32 @@ function printPayrollSummary() {
 
             return `
                 <tr>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:center;">${idx + 1}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:left;">${escapeHtml(emp.position)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:center; font-weight:bold; color:#0369a1;">${escapeHtml(bType)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:12px; text-align:right; font-weight:bold; color:#059669;">&#8369;${formatNumber(bAmt)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:11px; color:#475569; text-align:left;">${escapeHtml(bRem)}</td>
-                    <td style="padding:6px 8px; border:1px solid #cbd5e1; font-size:11px; text-align:center;">
-                        <span style="border-bottom:1px solid #64748b; display:inline-block; width:80px; height:18px;"></span>
-                    </td>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td style="font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
+                    <td style="text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
+                    <td style="text-align:left;">${escapeHtml(emp.position)}</td>
+                    <td style="text-align:center; font-weight:bold; color:#0369a1;">${escapeHtml(bType)}</td>
+                    <td style="text-align:right; font-weight:bold; color:#059669;">&#8369;${formatNumber(bAmt)}</td>
+                    <td style="color:#475569; text-align:left;">${escapeHtml(bRem)}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
                 </tr>
             `;
         } else {
             return `
                 <tr>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:center;">${idx + 1}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:left;">${escapeHtml(emp.position)}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:right;">&#8369;${formatNumber(rate)}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:center;">${d15}d / ${d30}d</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:right; color:#0284c7;">&#8369;${formatNumber(c15)}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:right; color:#16a34a;">&#8369;${formatNumber(c30)}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:11px; text-align:right; font-weight:bold;">&#8369;${formatNumber(salary)}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:10px; color:#475569; text-align:left;">${escapeHtml(remarks)}</td>
-                    <td style="padding:6px 6px; border:1px solid #cbd5e1; font-size:10px; text-align:center;">
-                        <span style="border-bottom:1px solid #64748b; display:inline-block; width:70px; height:16px;"></span>
-                    </td>
+                    <td style="text-align:center;">${idx + 1}</td>
+                    <td style="font-family:monospace; font-weight:bold; text-align:center;">${escapeHtml(emp.employeeNo)}</td>
+                    <td style="text-align:left;"><strong>${escapeHtml(emp.name)}</strong></td>
+                    <td style="text-align:left;">${escapeHtml(emp.position)}</td>
+                    <td style="text-align:right;">&#8369;${formatNumber(rate)}</td>
+                    <td style="text-align:center;">${d15}d / ${d30}d</td>
+                    <td style="text-align:right; color:#0284c7;">&#8369;${formatNumber(c15)}</td>
+                    <td style="text-align:right; color:#16a34a;">&#8369;${formatNumber(c30)}</td>
+                    <td style="text-align:right; font-weight:bold;">&#8369;${formatNumber(salary)}</td>
+                    <td style="color:#475569; text-align:left;">${escapeHtml(remarks)}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
                 </tr>
             `;
         }
@@ -14152,46 +14162,47 @@ function printPayrollSummary() {
     if (cutoffFilterVal === '15th') {
         tableFootHtml = `
             <tr style="background:#f1f5f9; font-weight:bold;">
-                <td colspan="6" style="padding:8px; text-align:right; font-size:12px; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">TOTAL 15TH DAY PAYOUT:</td>
-                <td style="padding:8px; text-align:right; font-size:12px; color:#0369a1; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">&#8369;${formatNumber(total15th)}</td>
-                <td colspan="2" style="border:1px solid #cbd5e1; border-top:2px solid #0b2545;"></td>
+                <td colspan="6" style="text-align:right; border-top:2px solid #0b2545;">TOTAL 15TH DAY PAYOUT:</td>
+                <td style="text-align:right; color:#0369a1; border-top:2px solid #0b2545;">&#8369;${formatNumber(total15th)}</td>
+                <td colspan="3" style="border-top:2px solid #0b2545;"></td>
             </tr>
         `;
     } else if (cutoffFilterVal === '30th') {
         tableFootHtml = `
             <tr style="background:#f1f5f9; font-weight:bold;">
-                <td colspan="6" style="padding:8px; text-align:right; font-size:12px; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">TOTAL 30TH DAY PAYOUT:</td>
-                <td style="padding:8px; text-align:right; font-size:12px; color:#16a34a; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">&#8369;${formatNumber(total30th)}</td>
-                <td colspan="2" style="border:1px solid #cbd5e1; border-top:2px solid #0b2545;"></td>
+                <td colspan="6" style="text-align:right; border-top:2px solid #0b2545;">TOTAL 30TH DAY PAYOUT:</td>
+                <td style="text-align:right; color:#16a34a; border-top:2px solid #0b2545;">&#8369;${formatNumber(total30th)}</td>
+                <td colspan="3" style="border-top:2px solid #0b2545;"></td>
             </tr>
         `;
     } else if (cutoffFilterVal === 'bonus') {
         tableFootHtml = `
             <tr style="background:#fef3c7; font-weight:bold;">
-                <td colspan="5" style="padding:8px 12px; text-align:right; font-size:12px; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">TOTAL INCENTIVES &amp; BONUS DISBURSEMENT:</td>
-                <td style="padding:8px; text-align:right; font-size:12.5px; font-weight:800; color:#059669; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">&#8369;${formatNumber(totalBonusDisb)}</td>
-                <td colspan="2" style="border:1px solid #cbd5e1; border-top:2px solid #0b2545; background:#fef3c7;"></td>
+                <td colspan="5" style="text-align:right; border-top:2px solid #0b2545;">TOTAL INCENTIVES &amp; BONUS DISBURSEMENT:</td>
+                <td style="text-align:right; font-weight:800; color:#059669; border-top:2px solid #0b2545;">&#8369;${formatNumber(totalBonusDisb)}</td>
+                <td colspan="3" style="border-top:2px solid #0b2545; background:#fef3c7;"></td>
             </tr>
         `;
     } else {
         tableFootHtml = `
             <tr style="background:#f1f5f9; font-weight:bold;">
-                <td colspan="6" style="padding:8px; text-align:right; font-size:11px; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">TOTALS:</td>
-                <td style="padding:8px; text-align:right; font-size:11px; color:#0284c7; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">&#8369;${formatNumber(total15th)}</td>
-                <td style="padding:8px; text-align:right; font-size:11px; color:#16a34a; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">&#8369;${formatNumber(total30th)}</td>
-                <td style="padding:8px; text-align:right; font-size:11px; font-weight:800; border:1px solid #cbd5e1; border-top:2px solid #0b2545;">&#8369;${formatNumber(totalMonthly)}</td>
-                <td colspan="2" style="border:1px solid #cbd5e1; border-top:2px solid #0b2545;"></td>
+                <td colspan="6" style="text-align:right; border-top:2px solid #0b2545;">TOTALS:</td>
+                <td style="text-align:right; color:#0284c7; border-top:2px solid #0b2545;">&#8369;${formatNumber(total15th)}</td>
+                <td style="text-align:right; color:#16a34a; border-top:2px solid #0b2545;">&#8369;${formatNumber(total30th)}</td>
+                <td style="text-align:right; font-weight:800; border-top:2px solid #0b2545;">&#8369;${formatNumber(totalMonthly)}</td>
+                <td colspan="3" style="border-top:2px solid #0b2545;"></td>
             </tr>
         `;
     }
 
-    const printWin = window.open('', '_blank', 'width=980,height=750');
+    const printWin = window.open('', '_blank', 'width=1120,height=780');
     if (!printWin) {
         window.print();
         return;
     }
 
     const nowStr = new Date().toLocaleDateString('en-PH', { year: 'numeric', month: 'long', day: 'numeric' });
+    const rowCompact = list.length > 12;
 
     printWin.document.write(`
         <!DOCTYPE html>
@@ -14199,36 +14210,40 @@ function printPayrollSummary() {
         <head>
             <title>MDSJFI - Official Faculty &amp; Staff Payroll (S.Y. ${syFilterVal} - ${monthName})</title>
             <style>
-                body { font-family: Arial, sans-serif; margin: 24px; color: #1e293b; }
-                .header { display: flex; align-items: center; justify-content: center; gap: 16px; border-bottom: 2px solid #0b2545; padding-bottom: 12px; margin-bottom: 16px; }
-                .header h2 { margin: 0; color: #0b2545; font-size: 20px; text-transform: uppercase; letter-spacing: 0.5px; }
-                .header p { margin: 3px 0 0 0; font-size: 12px; color: #64748b; }
-                .meta-bar { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 14px; background: #f8fafc; padding: 8px 12px; border-radius: 6px; border: 1px solid #e2e8f0; }
-                table { width: 100% !important; border-collapse: collapse !important; margin-top: 10px; font-size: 12px; table-layout: fixed !important; }
-                th, td { box-sizing: border-box !important; }
-                th { background: #0b2545 !important; color: #fff !important; padding: 7px 8px !important; font-size: 11px !important; text-transform: uppercase !important; border: 1px solid #0b2545 !important; vertical-align: middle !important; }
-                td { padding: 6px 8px !important; border: 1px solid #cbd5e1 !important; font-size: 11.5px !important; vertical-align: middle !important; }
-                .signatures { margin-top: 40px; display: flex; justify-content: space-between; page-break-inside: avoid; }
-                .sig-box { text-align: center; width: 44%; }
-                .sig-label { font-size: 11px; font-weight: bold; color: #334155; margin-bottom: 30px; text-align: left; }
-                .sig-line { border-top: 1.5px solid #000; margin-bottom: 4px; }
-                .sig-name { font-weight: bold; font-size: 13px; }
-                .sig-title { font-size: 11px; color: #475569; }
+                * { box-sizing: border-box; }
+                body { font-family: Arial, sans-serif; margin: 10px 14px; color: #1e293b; font-size: 10px; line-height: 1.2; }
+                .header { display: flex; align-items: center; justify-content: center; gap: 12px; border-bottom: 2px solid #0b2545; padding-bottom: 6px; margin-bottom: 8px; }
+                .header h2 { margin: 0; color: #0b2545; font-size: 15px; text-transform: uppercase; letter-spacing: 0.4px; }
+                .header p { margin: 1px 0 0 0; font-size: 10px; color: #64748b; }
+                .meta-bar { display: flex; justify-content: space-between; font-size: 10px; margin-bottom: 7px; background: #f8fafc; padding: 5px 10px; border-radius: 5px; border: 1px solid #e2e8f0; }
+                table { width: 100% !important; border-collapse: collapse !important; margin-top: 4px; table-layout: fixed !important; }
+                thead { display: table-header-group; }
+                tr { page-break-inside: avoid; break-inside: avoid; }
+                th, td { box-sizing: border-box !important; overflow: hidden !important; overflow-wrap: break-word !important; word-wrap: break-word !important; vertical-align: middle !important; line-height: 1.18 !important; }
+                th { background: #0b2545 !important; color: #fff !important; padding: ${rowCompact ? '4px 3px' : '5px 4px'} !important; font-size: ${rowCompact ? '8.5px' : '9px'} !important; text-transform: uppercase !important; border: 1px solid #0b2545 !important; }
+                td { padding: ${rowCompact ? '3px 3px' : '4px 4px'} !important; border: 1px solid #cbd5e1 !important; font-size: ${rowCompact ? '8.8px' : '9.5px'} !important; }
+                tfoot td { font-size: ${rowCompact ? '9px' : '9.8px'} !important; padding: ${rowCompact ? '4px 4px' : '5px 5px'} !important; }
+                .words-box { margin-top: 8px; background: #f8fafc; border: 1.5px solid #0b2545; border-radius: 5px; padding: 6px 10px; display: flex; align-items: center; justify-content: space-between; font-size: 10px; page-break-inside: avoid; break-inside: avoid; }
+                .signatures { margin-top: 16px; display: flex; justify-content: space-between; page-break-inside: avoid; break-inside: avoid; }
+                .sig-box { text-align: center; width: 42%; }
+                .sig-label { font-size: 10px; font-weight: bold; color: #334155; margin-bottom: 18px; text-align: left; }
+                .sig-line { border-top: 1.5px solid #000; margin-bottom: 3px; }
+                .sig-name { font-weight: bold; font-size: 11px; }
+                .sig-title { font-size: 9.5px; color: #475569; }
                 @media print {
-                    @page { size: landscape; margin: 12mm; }
-                    body { margin: 0; }
+                    @page { size: landscape; margin: 7mm 9mm; }
+                    body { margin: 0; padding: 0; zoom: ${list.length > 15 ? '0.9' : '1'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                 }
             </style>
         </head>
         <body>
             <div class="header">
-                <img src="school-logo.png" alt="MDSJFI Official Logo" style="height:65px; width:65px; object-fit:contain;" onerror="this.src='logo.jpg'; this.onerror=null;">
+                <img src="school-logo.png" alt="MDSJFI Official Logo" style="height:44px; width:44px; object-fit:contain;" onerror="this.src='logo.jpg'; this.onerror=null;">
                 <div style="text-align:center;">
                     <h2>MONTESSORI DE SAN JOSE FOUNDATION INC.</h2>
-                    <p style="margin: 2px 0 0 0; font-size: 12px; color: #475569;">0696 P. Burgost St., Brgy. Pag-asa, San Jose, Occidental Mindoro</p>
-                    <p style="margin: 3px 0 0 0; font-size: 12px; font-weight: bold; color: #0b2545;">School Year ${syFilterVal}</p>
-                    <h3 style="margin: 6px 0 0 0; color: #1e293b; font-size: 15px; letter-spacing: 0.5px; text-transform:uppercase;">OFFICIAL FACULTY &amp; STAFF PAYROLL</h3>
-                    <p style="margin: 2px 0 0 0; font-size: 11px; color: #0b2545; font-weight: bold;">Month of ${monthName} &bull; ${payoutPeriodLabel} &bull; Printed: ${nowStr}</p>
+                    <p style="margin: 1px 0 0 0; font-size: 10px; color: #475569;">0696 P. Burgos St., Brgy. Pag-asa, San Jose, Occidental Mindoro &bull; School Year ${syFilterVal}</p>
+                    <h3 style="margin: 3px 0 0 0; color: #1e293b; font-size: 12px; letter-spacing: 0.4px; text-transform:uppercase;">OFFICIAL FACULTY &amp; STAFF PAYROLL</h3>
+                    <p style="margin: 1px 0 0 0; font-size: 9.5px; color: #0b2545; font-weight: bold;">Month of ${monthName} &bull; ${payoutPeriodLabel} &bull; Printed: ${nowStr}</p>
                 </div>
             </div>
             <div class="meta-bar">
@@ -14248,14 +14263,14 @@ function printPayrollSummary() {
                 </tfoot>
             </table>
             <!-- Generated Amount in Words in the Lower Part After the Table -->
-            <div style="margin-top: 14px; background: #f8fafc; border: 1.5px solid #0b2545; border-radius: 6px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; page-break-inside: avoid;">
+            <div class="words-box">
                 <div>
-                    <span style="font-weight: 700; color: #0b2545; text-transform: uppercase; font-size: 11px; display: block; letter-spacing: 0.5px;">${cutoffFilterVal === 'bonus' ? 'Official Incentives &amp; Bonus Disbursement in Words:' : 'Official Net Payout in Words:'}</span>
-                    <strong style="font-size: 13px; color: #0f172a; font-style: italic;">${convertNumberToWordsPesos(activeNetPayable)}</strong>
+                    <span style="font-weight: 700; color: #0b2545; text-transform: uppercase; font-size: 9.5px; display: block; letter-spacing: 0.4px;">${cutoffFilterVal === 'bonus' ? 'Official Incentives &amp; Bonus Disbursement in Words:' : 'Official Net Payout in Words:'}</span>
+                    <strong style="font-size: 10.5px; color: #0f172a; font-style: italic;">${convertNumberToWordsPesos(activeNetPayable)}</strong>
                 </div>
                 <div style="text-align: right;">
-                    <span style="font-size: 11px; color: #64748b; font-weight: 600;">${cutoffFilterVal === 'bonus' ? 'Total Disbursement:' : 'Net Payable Total:'}</span>
-                    <div style="font-size: 16px; font-weight: 800; color: ${cutoffFilterVal === 'bonus' ? '#059669' : '#0b2545'};">&#8369;${formatNumber(activeNetPayable)}</div>
+                    <span style="font-size: 9.5px; color: #64748b; font-weight: 600;">${cutoffFilterVal === 'bonus' ? 'Total Disbursement:' : 'Net Payable Total:'}</span>
+                    <div style="font-size: 13px; font-weight: 800; color: ${cutoffFilterVal === 'bonus' ? '#059669' : '#0b2545'};">&#8369;${formatNumber(activeNetPayable)}</div>
                 </div>
             </div>
             <div class="signatures">
@@ -16330,7 +16345,11 @@ function printPayrollArchive(archiveId) {
                     (item.cutoffText && (item.cutoffText.toLowerCase().includes('bonus') || item.cutoffText.toLowerCase().includes('incentive'))) ||
                     (item.title && (item.title.toLowerCase().includes('bonus') || item.title.toLowerCase().includes('incentive')));
 
-    const rowsHtml = (item.records || []).map((rec, i) => {
+    const blankLineCell = '<span style="border-bottom:1px solid #475569; display:block; width:86%; margin:11px auto 1px auto; height:1px;"></span>';
+    const recList = item.records || [];
+    const archiveRowCompact = recList.length > 12;
+
+    const rowsHtml = recList.map((rec, i) => {
         if (isBonus) {
             const bType = rec.bonusType || (rec.bonus > 0 ? 'Bonus' : 'Incentive') || 'Incentive';
             const bAmt = Number(rec.netPay !== undefined ? rec.netPay : (rec.bonusAmount !== undefined ? rec.bonusAmount : rec.gross)) || 0;
@@ -16344,7 +16363,8 @@ function printPayrollArchive(archiveId) {
                     <td style="text-align:center; font-weight:bold; color:#0369a1;">${escapeHtml(bType)}</td>
                     <td style="text-align:right; font-weight:bold; color:#059669;">&#8369;${bAmt.toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                     <td style="text-align:left; color:#475569;">${escapeHtml(bRem)}</td>
-                    <td style="text-align:center;"><span style="border-bottom:1px solid #64748b; display:inline-block; width:75px; height:16px;"></span></td>
+                    <td style="text-align:center;">${blankLineCell}</td>
+                    <td style="text-align:center;">${blankLineCell}</td>
                 </tr>
             `;
         }
@@ -16360,6 +16380,8 @@ function printPayrollArchive(archiveId) {
                 <td style="text-align:right; color:#dc2626;">&#8369;${(rec.deductions || 0).toFixed(2)}</td>
                 <td style="text-align:right; font-weight:bold;">&#8369;${(rec.netPay || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                 <td style="text-align:left;">${escapeHtml(rec.remarks || '')}</td>
+                <td style="text-align:center;">${blankLineCell}</td>
+                <td style="text-align:center;">${blankLineCell}</td>
             </tr>
         `;
     }).join('');
@@ -16370,29 +16392,32 @@ function printPayrollArchive(archiveId) {
         <head>
             <title>MDSJFI - Official Archived Payroll (${escapeHtml(item.archiveNo)})</title>
             <style>
-                body { font-family: Arial, sans-serif; margin: 20px; color: #1e293b; font-size: 11px; }
-                .header-container { display: flex; align-items: center; justify-content: center; gap: 15px; margin-bottom: 12px; border-bottom: 2px solid #0b2545; padding-bottom: 10px; }
-                .header-logo { width: 68px; height: 68px; object-fit: contain; }
+                * { box-sizing: border-box; }
+                body { font-family: Arial, sans-serif; margin: 10px 14px; color: #1e293b; font-size: 10px; line-height: 1.2; }
+                .header-container { display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 8px; border-bottom: 2px solid #0b2545; padding-bottom: 6px; }
+                .header-logo { width: 46px; height: 46px; object-fit: contain; }
                 .header-text { text-align: center; }
-                .header-text h1 { margin: 0; font-size: 17px; color: #0b2545; text-transform: uppercase; font-weight: bold; }
-                .header-text .address { margin: 2px 0 0 0; font-size: 11px; color: #334155; }
-                .header-text .sy { margin: 2px 0 0 0; font-size: 12px; font-weight: bold; color: #0b2545; }
-                .header-text h2 { margin: 5px 0 0 0; font-size: 13px; color: #0284c7; text-transform: uppercase; letter-spacing: 0.5px; }
-                table { width: 100%; border-collapse: collapse; margin-top: 10px; table-layout: fixed; }
-                th, td { border: 1px solid #cbd5e1; padding: 5px 6px; font-size: 10.5px; box-sizing: border-box; }
-                th { background-color: #0b2545; color: #ffffff; font-weight: bold; }
-                .amount-in-words-box { margin-top: 12px; border: 1.5px solid #0b2545; background-color: #f8fafc; padding: 8px 12px; border-radius: 4px; }
-                .amount-in-words-label { font-size: 10px; font-weight: bold; color: #0b2545; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 2px; }
-                .amount-in-words-text { font-size: 12px; font-weight: bold; color: #0f172a; font-style: italic; }
-                .signatures { margin-top: 36px; display: flex; justify-content: space-between; page-break-inside: avoid; }
-                .sig-box { text-align: center; width: 44%; }
-                .sig-label { font-size: 11px; font-weight: bold; color: #334155; margin-bottom: 28px; text-align: left; }
-                .sig-line { border-top: 1.5px solid #000; margin-bottom: 4px; }
-                .sig-name { font-weight: bold; font-size: 12px; }
-                .sig-title { font-size: 10px; color: #475569; }
+                .header-text h1 { margin: 0; font-size: 15px; color: #0b2545; text-transform: uppercase; font-weight: bold; }
+                .header-text .address { margin: 1px 0 0 0; font-size: 10px; color: #334155; }
+                .header-text .sy { margin: 1px 0 0 0; font-size: 10.5px; font-weight: bold; color: #0b2545; }
+                .header-text h2 { margin: 3px 0 0 0; font-size: 12px; color: #0284c7; text-transform: uppercase; letter-spacing: 0.4px; }
+                table { width: 100% !important; border-collapse: collapse !important; margin-top: 6px; table-layout: fixed !important; }
+                thead { display: table-header-group; }
+                tr { page-break-inside: avoid; break-inside: avoid; }
+                th, td { border: 1px solid #cbd5e1; padding: ${archiveRowCompact ? '3px 3px' : '4px 4px'}; font-size: ${archiveRowCompact ? '8.8px' : '9.5px'}; box-sizing: border-box !important; overflow: hidden !important; overflow-wrap: break-word !important; word-wrap: break-word !important; vertical-align: middle !important; line-height: 1.18 !important; }
+                th { background-color: #0b2545; color: #ffffff; font-weight: bold; font-size: ${archiveRowCompact ? '8.5px' : '9px'}; text-transform: uppercase; border-color: #0b2545; }
+                .amount-in-words-box { margin-top: 8px; border: 1.5px solid #0b2545; background-color: #f8fafc; padding: 6px 10px; border-radius: 4px; page-break-inside: avoid; break-inside: avoid; }
+                .amount-in-words-label { font-size: 9.5px; font-weight: bold; color: #0b2545; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 1px; }
+                .amount-in-words-text { font-size: 10.5px; font-weight: bold; color: #0f172a; font-style: italic; }
+                .signatures { margin-top: 16px; display: flex; justify-content: space-between; page-break-inside: avoid; break-inside: avoid; }
+                .sig-box { text-align: center; width: 42%; }
+                .sig-label { font-size: 10px; font-weight: bold; color: #334155; margin-bottom: 18px; text-align: left; }
+                .sig-line { border-top: 1.5px solid #000; margin-bottom: 3px; }
+                .sig-name { font-weight: bold; font-size: 11px; }
+                .sig-title { font-size: 9.5px; color: #475569; }
                 @media print {
-                    @page { size: landscape; margin: 10mm; }
-                    body { margin: 0; }
+                    @page { size: landscape; margin: 7mm 9mm; }
+                    body { margin: 0; padding: 0; zoom: ${recList.length > 15 ? '0.9' : '1'}; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
                 }
             </style>
         </head>
@@ -16401,10 +16426,9 @@ function printPayrollArchive(archiveId) {
                 <img src="school-logo.png" alt="MDSJFI Official Logo" class="header-logo" onerror="this.style.display='none'">
                 <div class="header-text">
                     <h1>Montessori De San Jose Foundation Inc.</h1>
-                    <div class="address">0696 P. Burgost St., Brgy. Pag-asa, San Jose, Occidental Mindoro</div>
-                    <div class="sy">School Year ${escapeHtml(item.schoolYear || '2026-2027')}</div>
+                    <div class="address">0696 P. Burgos St., Brgy. Pag-asa, San Jose, Occidental Mindoro &bull; School Year ${escapeHtml(item.schoolYear || '2026-2027')}</div>
                     <h2>${isBonus ? 'LOCKED OFFICIAL INCENTIVES &amp; BONUS ARCHIVE' : 'LOCKED OFFICIAL FACULTY &amp; STAFF PAYROLL ARCHIVE'} (${escapeHtml(item.archiveNo)})</h2>
-                    <div style="font-size: 10px; color: #64748b; margin-top: 2px;">
+                    <div style="font-size: 9.5px; color: #64748b; margin-top: 1px;">
                         Period: <strong>${escapeHtml(item.month)} (${escapeHtml(item.cutoffText)})</strong> &bull; Title: <strong>${escapeHtml(item.title)}</strong> &bull; Locked: <strong>${new Date(item.savedAt).toLocaleDateString('en-PH')}</strong>
                     </div>
                 </div>
@@ -16414,27 +16438,30 @@ function printPayrollArchive(archiveId) {
                 <thead>
                     ${isBonus ? `
                         <tr>
-                            <th style="width:4%; text-align:center;">#</th>
-                            <th style="width:9%; text-align:center;">Emp No.</th>
-                            <th style="width:22%; text-align:left;">Faculty / Employee Name</th>
-                            <th style="width:20%; text-align:left;">Position &amp; Subject Assignment</th>
-                            <th style="width:12%; text-align:center;">Type</th>
-                            <th style="width:13%; text-align:right;">Amount to be Given</th>
+                            <th style="width:3.5%; text-align:center;">#</th>
+                            <th style="width:7.5%; text-align:center;">Emp No.</th>
+                            <th style="width:19%; text-align:left;">Faculty / Employee Name</th>
+                            <th style="width:17%; text-align:left;">Position &amp; Subject Assignment</th>
+                            <th style="width:10%; text-align:center;">Type</th>
+                            <th style="width:12%; text-align:right;">Amount to be Given</th>
                             <th style="width:10%; text-align:left;">Remarks / Basis</th>
-                            <th style="width:10%; text-align:center;">Signature</th>
+                            <th style="width:11%; text-align:center;">Signature</th>
+                            <th style="width:10%; text-align:center;">Date Received</th>
                         </tr>
                     ` : `
                         <tr>
-                            <th style="width:30px; text-align:center;">#</th>
-                            <th style="width:80px; text-align:center;">Emp No.</th>
-                            <th style="text-align:left;">Employee Name</th>
-                            <th style="text-align:left;">Position</th>
-                            <th style="width:90px; text-align:right;">Daily Rate</th>
-                            <th style="width:85px; text-align:center;">Attended Days</th>
-                            <th style="width:95px; text-align:right;">Gross Pay</th>
-                            <th style="width:85px; text-align:right;">Deductions</th>
-                            <th style="width:95px; text-align:right;">Net Payout</th>
-                            <th style="width:110px; text-align:left;">Remarks</th>
+                            <th style="width:3%; text-align:center;">#</th>
+                            <th style="width:6%; text-align:center;">Emp No.</th>
+                            <th style="width:16.5%; text-align:left;">Employee Name</th>
+                            <th style="width:13.5%; text-align:left;">Position</th>
+                            <th style="width:7.5%; text-align:right;">Daily Rate</th>
+                            <th style="width:7%; text-align:center;">Attended Days</th>
+                            <th style="width:8.5%; text-align:right;">Gross Pay</th>
+                            <th style="width:7%; text-align:right;">Deductions</th>
+                            <th style="width:9%; text-align:right;">Net Payout</th>
+                            <th style="width:7%; text-align:left;">Remarks</th>
+                            <th style="width:8%; text-align:center;">Signature</th>
+                            <th style="width:7%; text-align:center;">Date Received</th>
                         </tr>
                     `}
                 </thead>
@@ -16444,15 +16471,15 @@ function printPayrollArchive(archiveId) {
                 <tfoot>
                     <tr style="background-color: ${isBonus ? '#fef3c7' : '#f1f5f9'}; font-weight: bold; border-top: 2px solid #0b2545;">
                         ${isBonus ? `
-                            <td colspan="5" style="text-align: right; padding: 6px 10px;">TOTAL INCENTIVES &amp; BONUS DISBURSEMENT:</td>
-                            <td style="text-align: right; font-weight: 800; color: #059669; font-size: 11.5px;">&#8369;${(item.totalNet || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td colspan="2"></td>
+                            <td colspan="5" style="text-align: right; padding: 5px 8px;">TOTAL INCENTIVES &amp; BONUS DISBURSEMENT:</td>
+                            <td style="text-align: right; font-weight: 800; color: #059669;">&#8369;${(item.totalNet || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td colspan="3"></td>
                         ` : `
-                            <td colspan="6" style="text-align: right; padding: 6px;">TOTAL NET DISBURSEMENT:</td>
+                            <td colspan="6" style="text-align: right; padding: 5px 6px;">TOTAL NET DISBURSEMENT:</td>
                             <td style="text-align: right;">&#8369;${(item.totalGross || item.totalNet || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                             <td style="text-align: right; color:#dc2626;">&#8369;${(item.totalDeductions || 0).toFixed(2)}</td>
-                            <td style="text-align: right; color:#15803d; font-size:11.5px;">&#8369;${(item.totalNet || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
-                            <td></td>
+                            <td style="text-align: right; color:#15803d;">&#8369;${(item.totalNet || 0).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                            <td colspan="3"></td>
                         `}
                     </tr>
                 </tfoot>
