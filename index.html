@@ -1241,9 +1241,13 @@
                 } catch(e){}
             }
 
-            if (teacherEmp && teacherEmp.name) {
-                displayName = teacherEmp.name;
-                role = teacherEmp.position || user.role || 'Faculty / Class Adviser';
+            if (teacherEmp) {
+                if (teacherEmp.name) {
+                    displayName = teacherEmp.name;
+                }
+                role = (teacherEmp.position !== undefined)
+                    ? (teacherEmp.position || '')
+                    : (user.role || 'Faculty / Class Adviser');
             }
 
             var email = '';
@@ -1251,9 +1255,9 @@
             var photo = '';
 
             if (teacherEmp) {
-                email = teacherEmp.email || (user.username + '@mdsjfi.edu.ph');
-                dept = teacherEmp.department || 'Junior High School Faculty';
-                photo = teacherEmp.photo || user.avatar || '';
+                email = (teacherEmp.email !== undefined) ? teacherEmp.email : (user.email || (user.username + '@mdsjfi.edu.ph'));
+                dept = (teacherEmp.department !== undefined) ? teacherEmp.department : '';
+                photo = teacherEmp._photoRemoved ? '' : (teacherEmp.photo || user.avatar || '');
             } else if (isUserTeacher) {
                 displayName = user.displayName || 'FACULTY TEACHER';
                 role = user.role || 'Faculty / Class Adviser';
@@ -7847,6 +7851,7 @@
                             <div class="form-group">
                                 <label style="font-weight:600; font-size:0.80rem; display:block; margin-bottom:3px;">Gender</label>
                                 <select id="tEditGender" style="width:100%; height:35px; padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.85rem;">
+                                    <option value="">(Leave Blank)</option>
                                     <option value="Female">Female</option>
                                     <option value="Male">Male</option>
                                 </select>
@@ -7858,6 +7863,7 @@
                             <div class="form-group">
                                 <label style="font-weight:600; font-size:0.80rem; display:block; margin-bottom:3px;">Civil Status</label>
                                 <select id="tEditCivilStatus" style="width:100%; height:35px; padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.85rem;">
+                                    <option value="">(Leave Blank)</option>
                                     <option value="Single">Single</option>
                                     <option value="Married">Married</option>
                                     <option value="Widowed">Widowed</option>
@@ -7940,12 +7946,13 @@
                         </h4>
                         <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
                             <div class="form-group">
-                                <label style="font-weight:600; font-size:0.80rem; display:block; margin-bottom:3px;">Position / Designation <span style="color:#ef4444;">*</span></label>
-                                <input type="text" id="tEditPosition" required placeholder="e.g. AP Teacher" style="width:100%; height:35px; padding:4px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.85rem; font-weight:600;">
+                                <label style="font-weight:600; font-size:0.80rem; display:block; margin-bottom:3px;">Position / Designation</label>
+                                <input type="text" id="tEditPosition" placeholder="e.g. AP Teacher" style="width:100%; height:35px; padding:4px 10px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.85rem; font-weight:600;">
                             </div>
                             <div class="form-group">
                                 <label style="font-weight:600; font-size:0.80rem; display:block; margin-bottom:3px;">Department / Division</label>
                                 <select id="tEditDept" style="width:100%; height:35px; padding:4px 8px; border:1px solid #cbd5e1; border-radius:6px; font-size:0.85rem;">
+                                    <option value="">(Leave Blank)</option>
                                     <option value="Junior High School Faculty">Junior High School Faculty</option>
                                     <option value="Senior High School Faculty">Senior High School Faculty</option>
                                     <option value="Elementary Faculty">Elementary Faculty</option>
@@ -9310,7 +9317,7 @@
     <script src="face-recognition.js"></script>
     <script src="face-recognition-test.js"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261206_01"></script>
+    <script src="app.js?v=20261207_01"></script>
 </body>
 </html>
 

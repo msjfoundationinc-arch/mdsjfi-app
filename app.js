@@ -12790,13 +12790,20 @@ function getPayrollEmployees() {
     DEFAULT_FACULTY_MEMBERS.forEach(defEmp => {
         const existing = list.find(e => e.employeeNo === defEmp.employeeNo || e.id === defEmp.id);
         if (existing) {
+            const isCustomized = Boolean(
+                existing.profileCustomized ||
+                existing.profileLocked ||
+                existing.teacherEditedOnce ||
+                (typeof localStorage !== 'undefined' && localStorage.getItem('mdsj_teacher_profile_saved_' + existing.id) === 'true')
+            );
             Object.keys(defEmp).forEach(k => {
-                if (existing[k] === undefined || existing[k] === null || existing[k] === '') {
+                if (k === 'photo') return;
+                if (existing[k] === undefined || existing[k] === null || (!isCustomized && existing[k] === '' && k !== 'remarks')) {
                     existing[k] = defEmp[k];
                     needsSave = true;
                 }
             });
-            if (existing.schoolYear !== '2026-2027') {
+            if (!existing.schoolYear || existing.schoolYear === '2025-2026') {
                 existing.schoolYear = '2026-2027';
                 needsSave = true;
             }
@@ -12804,16 +12811,16 @@ function getPayrollEmployees() {
                 existing.id = defEmp.id;
                 needsSave = true;
             }
-            if (!existing.photo && defEmp.photo) {
-                existing.photo = defEmp.photo;
+            if (existing.photo === undefined || (!isCustomized && !existing.photo && !existing._photoRemoved && defEmp.photo)) {
+                existing.photo = existing._photoRemoved ? '' : (defEmp.photo || '');
                 needsSave = true;
             }
-            if (existing.position !== defEmp.position) {
+            if (existing.position === undefined || existing.position === null) {
                 existing.position = defEmp.position;
                 needsSave = true;
             }
-            if (!existing.dailyRate || existing.dailyRate !== 363.60) {
-                existing.dailyRate = 363.60;
+            if (existing.dailyRate === undefined || existing.dailyRate === null || isNaN(Number(existing.dailyRate))) {
+                existing.dailyRate = defEmp.dailyRate || 363.60;
                 needsSave = true;
             }
             if (existing.daysAttended15th === undefined) {
@@ -13525,7 +13532,8 @@ function handleSaveEmployee(e) {
                 bonus: bonus,
                 schoolYear: schoolYear,
                 dateHired: dateHired,
-                employmentStatus: status
+                employmentStatus: status,
+                profileCustomized: true
             };
             savePayrollEmployees(allEmployees);
 
@@ -14527,14 +14535,14 @@ function renderTeachersPage(list) {
                                     ${statusBadgeHtml}
                                 </div>
                                 <h4 style="margin:6px 0 2px 0; font-size:0.98rem; font-weight:700; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; cursor:pointer;" onclick="openTeacherProfileModal('${emp.id}')" title="View Profile: ${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</h4>
-                                <div style="font-size:0.78rem; font-weight:600; color:#0284c7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(emp.position)}</div>
+                                <div style="font-size:0.78rem; font-weight:600; color:#0284c7; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(emp.position || '')}</div>
                             </div>
                         </div>
 
                         <div style="background:#f8fafc; border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:0.80rem; color:#475569; display:flex; flex-direction:column; gap:4px;">
                             <div style="display:flex; justify-content:space-between;">
                                 <span><i class="fas fa-building" style="color:#94a3b8; margin-right:4px;"></i> Department:</span>
-                                <strong style="color:#1e293b;">${escapeHtml(emp.department || 'Faculty')}</strong>
+                                <strong style="color:#1e293b;">${escapeHtml(emp.department || '')}</strong>
                             </div>
                             <div style="display:flex; justify-content:space-between;">
                                 <span><i class="fas fa-coins" style="color:#d97706; margin-right:4px;"></i> Compensation:</span>
@@ -14607,11 +14615,11 @@ function renderTeachersPage(list) {
                             <div style="font-weight: 700; color: #0f172a; font-size: 0.68rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer;" onclick="openTeacherProfileModal('${emp.id}')" title="View Profile: ${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
                         </td>
                         <td>
-                            <span style="display:inline-block; padding: 1.5px 5px; border-radius: 3px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.65rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.position)}">
-                                ${escapeHtml(emp.position)}
+                            <span style="display:inline-block; padding: 1.5px 5px; border-radius: 3px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.65rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.position || '')}">
+                                ${escapeHtml(emp.position || '')}
                             </span>
                         </td>
-                        <td style="font-size:0.68rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(emp.department || 'Faculty')}</td>
+                        <td style="font-size:0.68rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(emp.department || '')}</td>
                         <td><span class="sy-pill" style="font-size:0.63rem; padding:1.5px 4px;">${escapeHtml(emp.schoolYear || '2026-2027')}</span></td>
                         <td style="text-align:center;">${tblStatusBadge}</td>
                         <td class="text-center actions-cell">
@@ -14740,8 +14748,8 @@ function openTeacherProfileModal(empId) {
                         ${statusPill}
                     </div>
                     <h3 style="margin:0 0 3px 0; color:#0f172a; font-size:1.35rem; font-weight:800; line-height:1.2;">${escapeHtml(emp.name)}</h3>
-                    <p style="margin:0 0 4px 0; color:#0284c7; font-weight:700; font-size:0.95rem;">${escapeHtml(emp.position)}</p>
-                    <span style="font-size:0.80rem; color:#64748b;"><i class="fas fa-building" style="margin-right:4px;"></i> ${escapeHtml(emp.department || 'Junior High School Faculty')} &bull; Advisory: <strong>${escapeHtml(emp.advisoryClass || 'None')}</strong></span>
+                    <p style="margin:0 0 4px 0; color:#0284c7; font-weight:700; font-size:0.95rem;">${escapeHtml(emp.position || '')}</p>
+                    <span style="font-size:0.80rem; color:#64748b;"><i class="fas fa-building" style="margin-right:4px;"></i> ${escapeHtml(emp.department || '')}${emp.advisoryClass ? ` &bull; Advisory: <strong>${escapeHtml(emp.advisoryClass)}</strong>` : ''}</span>
                 </div>
             </div>
 
@@ -14751,12 +14759,12 @@ function openTeacherProfileModal(empId) {
                     <i class="fas fa-user" style="color:#0284c7;"></i> 1. Personal Information
                 </h5>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; font-size:0.82rem;">
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Gender:</span><strong>${escapeHtml(emp.gender || 'Not specified')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Date of Birth:</span><strong>${escapeHtml(emp.dob || 'Not specified')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Civil Status:</span><strong>${escapeHtml(emp.civilStatus || 'Single')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Contact Number:</span><strong>${escapeHtml(emp.phone || 'None')}</strong></div>
-                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">Email Address:</span><strong>${escapeHtml(emp.email || 'None')}</strong></div>
-                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">Residential Address:</span><strong>${escapeHtml(emp.address || 'San Jose, Occidental Mindoro')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Gender:</span><strong>${escapeHtml(emp.gender || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Date of Birth:</span><strong>${escapeHtml(emp.dob || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Civil Status:</span><strong>${escapeHtml(emp.civilStatus || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Contact Number:</span><strong>${escapeHtml(emp.phone || '')}</strong></div>
+                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">Email Address:</span><strong>${escapeHtml(emp.email || '')}</strong></div>
+                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">Residential Address:</span><strong>${escapeHtml(emp.address || '')}</strong></div>
                 </div>
             </div>
 
@@ -14766,11 +14774,11 @@ function openTeacherProfileModal(empId) {
                     <i class="fas fa-certificate" style="color:#d97706;"></i> 2. Professional Credentials &amp; Education
                 </h5>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; font-size:0.82rem;">
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">PRC License No.:</span><strong style="font-family:monospace; color:#0b2545;">${escapeHtml(emp.prcNo || 'N/A')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">PRC License Expiry:</span><strong>${escapeHtml(emp.prcExpiry || 'N/A')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Highest Degree:</span><strong>${escapeHtml(emp.degree || 'Bachelor of Secondary Education')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Major / Specialization:</span><strong>${escapeHtml(emp.major || 'Education')}</strong></div>
-                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">College / Alma Mater:</span><strong>${escapeHtml(emp.schoolGraduated || 'State University')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">PRC License No.:</span><strong style="font-family:monospace; color:#0b2545;">${escapeHtml(emp.prcNo || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">PRC License Expiry:</span><strong>${escapeHtml(emp.prcExpiry || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Highest Degree:</span><strong>${escapeHtml(emp.degree || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Major / Specialization:</span><strong>${escapeHtml(emp.major || '')}</strong></div>
+                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">College / Alma Mater:</span><strong>${escapeHtml(emp.schoolGraduated || '')}</strong></div>
                 </div>
             </div>
 
@@ -14780,10 +14788,10 @@ function openTeacherProfileModal(empId) {
                     <i class="fas fa-id-card" style="color:#059669;"></i> 3. Statutory Government Identification
                 </h5>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; font-size:0.82rem;">
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">SSS No.:</span><strong style="font-family:monospace;">${escapeHtml(emp.sss || 'N/A')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">PhilHealth:</span><strong style="font-family:monospace;">${escapeHtml(emp.philhealth || 'N/A')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Pag-IBIG:</span><strong style="font-family:monospace;">${escapeHtml(emp.pagibig || 'N/A')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">TIN:</span><strong style="font-family:monospace;">${escapeHtml(emp.tin || 'N/A')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">SSS No.:</span><strong style="font-family:monospace;">${escapeHtml(emp.sss || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">PhilHealth:</span><strong style="font-family:monospace;">${escapeHtml(emp.philhealth || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Pag-IBIG:</span><strong style="font-family:monospace;">${escapeHtml(emp.pagibig || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">TIN:</span><strong style="font-family:monospace;">${escapeHtml(emp.tin || '')}</strong></div>
                 </div>
             </div>
 
@@ -14793,14 +14801,14 @@ function openTeacherProfileModal(empId) {
                     <i class="fas fa-chalkboard-teacher" style="color:#6366f1;"></i> 4. Institutional Assignment &amp; Load
                 </h5>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; font-size:0.82rem;">
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Official Designation:</span><strong>${escapeHtml(emp.position)}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Department / Division:</span><strong>${escapeHtml(emp.department || 'Faculty')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Advisory Section:</span><strong>${escapeHtml(emp.advisoryClass || 'None')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Assigned S.Y.:</span><strong>S.Y. ${escapeHtml(emp.schoolYear || '2026-2027')}</strong></div>
-                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">Subjects Handled:</span><strong>${escapeHtml(emp.subjects || 'General Curriculum')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Compensation Rate:</span><strong style="color:#16a34a;">&#8369;${(emp.dailyRate || 363.60).toFixed(2)} / attended day</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Official Designation:</span><strong>${escapeHtml(emp.position || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Department / Division:</span><strong>${escapeHtml(emp.department || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Advisory Section:</span><strong>${escapeHtml(emp.advisoryClass || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Assigned S.Y.:</span><strong>${emp.schoolYear ? `S.Y. ${escapeHtml(emp.schoolYear)}` : ''}</strong></div>
+                    <div style="grid-column: 1 / -1;"><span style="color:#64748b; font-size:0.73rem; display:block;">Subjects Handled:</span><strong>${escapeHtml(emp.subjects || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Compensation Rate:</span><strong style="color:#16a34a;">&#8369;${(emp.dailyRate !== undefined && emp.dailyRate !== null ? Number(emp.dailyRate) : 363.60).toFixed(2)} / attended day</strong></div>
                     <div><span style="color:#64748b; font-size:0.73rem; display:block;">Payout Schedule:</span><strong>Semi-Monthly (15th &amp; 30th)</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Date of Appointment:</span><strong>${escapeHtml(emp.dateHired || '2024-06-10')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Date of Appointment:</span><strong>${escapeHtml(emp.dateHired || '')}</strong></div>
                 </div>
             </div>
 
@@ -14810,9 +14818,9 @@ function openTeacherProfileModal(empId) {
                     <i class="fas fa-phone-alt" style="color:#ef4444;"></i> 5. Emergency Contact
                 </h5>
                 <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; font-size:0.82rem;">
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Contact Person:</span><strong>${escapeHtml(emp.emergencyName || 'N/A')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Relationship:</span><strong>${escapeHtml(emp.emergencyRelation || 'N/A')}</strong></div>
-                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Emergency Contact No.:</span><strong>${escapeHtml(emp.emergencyPhone || 'N/A')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Contact Person:</span><strong>${escapeHtml(emp.emergencyName || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Relationship:</span><strong>${escapeHtml(emp.emergencyRelation || '')}</strong></div>
+                    <div><span style="color:#64748b; font-size:0.73rem; display:block;">Emergency Contact No.:</span><strong>${escapeHtml(emp.emergencyPhone || '')}</strong></div>
                 </div>
             </div>
         </div>
@@ -14956,9 +14964,9 @@ function openEditTeacherDetailsModal(empId) {
     // Section 1: Personal
     document.getElementById('tEditName').value = emp.name || '';
     document.getElementById('tEditNo').value = emp.employeeNo || '';
-    document.getElementById('tEditGender').value = emp.gender || 'Female';
+    document.getElementById('tEditGender').value = emp.gender !== undefined ? (emp.gender || '') : 'Female';
     document.getElementById('tEditDob').value = emp.dob || '';
-    document.getElementById('tEditCivilStatus').value = emp.civilStatus || 'Single';
+    document.getElementById('tEditCivilStatus').value = emp.civilStatus !== undefined ? (emp.civilStatus || '') : 'Single';
     document.getElementById('tEditPhone').value = emp.phone || '';
     document.getElementById('tEditEmail').value = emp.email || '';
     document.getElementById('tEditAddress').value = emp.address || '';
@@ -14978,13 +14986,13 @@ function openEditTeacherDetailsModal(empId) {
 
     // Section 4: Institutional
     document.getElementById('tEditPosition').value = emp.position || '';
-    document.getElementById('tEditDept').value = emp.department || 'Junior High School Faculty';
-    document.getElementById('tEditAdvisory').value = emp.advisoryClass || 'None';
+    document.getElementById('tEditDept').value = emp.department !== undefined ? (emp.department || '') : 'Junior High School Faculty';
+    document.getElementById('tEditAdvisory').value = emp.advisoryClass || '';
     document.getElementById('tEditSubjects').value = emp.subjects || '';
     document.getElementById('tEditStatus').value = emp.employmentStatus || 'Active';
     document.getElementById('tEditDateHired').value = emp.dateHired || '';
-    document.getElementById('tEditDailyRate').value = (emp.dailyRate !== undefined) ? emp.dailyRate : 363.60;
-    document.getElementById('tEditSchoolYear').value = emp.schoolYear || '2026-2027';
+    document.getElementById('tEditDailyRate').value = (emp.dailyRate !== undefined && emp.dailyRate !== null) ? emp.dailyRate : 363.60;
+    document.getElementById('tEditSchoolYear').value = emp.schoolYear !== undefined ? (emp.schoolYear || '') : '2026-2027';
 
     // Section 5: Emergency
     document.getElementById('tEditEmergencyName').value = emp.emergencyName || '';
@@ -15027,8 +15035,11 @@ function handleSaveTeacherDetails(e) {
         return;
     }
 
+    const prevEmpNo = all[idx].employeeNo || '';
+    const parsedRate = parseFloat(document.getElementById('tEditDailyRate').value);
     const updatedEmp = {
         ...all[idx],
+        profileCustomized: true,
         name: name,
         employeeNo: employeeNo,
         gender: document.getElementById('tEditGender').value,
@@ -15055,7 +15066,7 @@ function handleSaveTeacherDetails(e) {
         subjects: document.getElementById('tEditSubjects').value.trim(),
         employmentStatus: isUserTeacher ? (all[idx].employmentStatus || 'Active') : document.getElementById('tEditStatus').value,
         dateHired: document.getElementById('tEditDateHired').value,
-        dailyRate: isUserTeacher ? (all[idx].dailyRate || 363.60) : (parseFloat(document.getElementById('tEditDailyRate').value) || 363.60),
+        dailyRate: isUserTeacher ? (all[idx].dailyRate !== undefined ? all[idx].dailyRate : 363.60) : (isNaN(parsedRate) ? 363.60 : parsedRate),
         schoolYear: document.getElementById('tEditSchoolYear').value.trim() || '2026-2027',
 
         emergencyName: document.getElementById('tEditEmergencyName').value.trim(),
@@ -15072,24 +15083,45 @@ function handleSaveTeacherDetails(e) {
             localStorage.setItem('mdsj_teacher_profile_saved_' + empId, 'true');
             localStorage.setItem('mdsj_teacher_account_saved_emp_id', empId);
         } catch(e) {}
-
-        try {
-            const u = getCurrentUser();
-            if (u && u.username !== 'teacher' && (u.empId || (u.role && u.role.toLowerCase().includes('teacher')))) {
-                u.displayName = name;
-                sessionStorage.setItem('currentUser', JSON.stringify(u));
-                localStorage.setItem('currentUser', JSON.stringify(u));
-                const nameEl = document.getElementById('sidebarUserName');
-                if (nameEl) nameEl.textContent = name;
-            }
-        } catch(e) {}
     }
 
     all[idx] = updatedEmp;
     savePayrollEmployees(all);
+    activeTeacherProfileEmp = updatedEmp;
 
-    filterTeachersPage();
-    filterPayrollTable();
+    // Sync active session & top/sidebar header if logged in as this employee
+    try {
+        const u = getCurrentUser();
+        if (u) {
+            const uId = String(u.empId || u.id || '').toLowerCase();
+            const uNo = String(u.employeeNo || '').toLowerCase();
+            const matchesThis = (uId && uId === String(updatedEmp.id).toLowerCase()) ||
+                                (uNo && (uNo === String(prevEmpNo).toLowerCase() || uNo === String(updatedEmp.employeeNo).toLowerCase()));
+            if (matchesThis) {
+                u.displayName = updatedEmp.name;
+                u.employeeNo = updatedEmp.employeeNo;
+                u.position = updatedEmp.position;
+                u.role = updatedEmp.position || u.role;
+                u.department = updatedEmp.department;
+                u.email = updatedEmp.email;
+                currentUser = u;
+                window.currentUser = u;
+                const uStr = JSON.stringify(u);
+                sessionStorage.setItem(SESSION_KEY, uStr);
+                sessionStorage.setItem('mdsj_user', uStr);
+                const userEl = document.getElementById('loggedInUser');
+                if (userEl) userEl.textContent = u.displayName;
+                const roleEl = document.getElementById('loggedInRole');
+                if (roleEl) roleEl.textContent = u.role;
+                if (typeof window.updateTopUserProfileUI === 'function') {
+                    window.updateTopUserProfileUI(u);
+                }
+            }
+        }
+    } catch(e) {}
+
+    refreshTeachersPage();
+    refreshPayrollPage();
 
     closeEditTeacherDetailsModal();
 
@@ -15163,9 +15195,9 @@ function printTeacherProfile(empId) {
                 ${photoImg}
                 <div>
                     <h3 style="margin:0; font-size:17px; color:#0b2545;">${escapeHtml(emp.name)}</h3>
-                    <p style="margin:3px 0; font-size:13px; font-weight:bold; color:#0284c7;">${escapeHtml(emp.position)}</p>
+                    <p style="margin:3px 0; font-size:13px; font-weight:bold; color:#0284c7;">${escapeHtml(emp.position || '')}</p>
                     <p style="margin:0; font-size:11px; color:#64748b;">
-                        Employee ID: <strong style="color:#0b2545;">${escapeHtml(emp.employeeNo)}</strong> &bull; Department: <strong>${escapeHtml(emp.department || 'Faculty')}</strong> &bull; Status: <strong>${escapeHtml(emp.employmentStatus || 'Active')}</strong>
+                        Employee ID: <strong style="color:#0b2545;">${escapeHtml(emp.employeeNo)}</strong>${emp.department ? ` &bull; Department: <strong>${escapeHtml(emp.department)}</strong>` : ''} &bull; Status: <strong>${escapeHtml(emp.employmentStatus || 'Active')}</strong>
                     </p>
                 </div>
             </div>
@@ -15173,38 +15205,38 @@ function printTeacherProfile(empId) {
             <div class="section-title">1. PERSONAL INFORMATION</div>
             <table>
                 <tr><th>Full Legal Name</th><td><strong>${escapeHtml(emp.name)}</strong></td><th>Employee ID</th><td><strong>${escapeHtml(emp.employeeNo)}</strong></td></tr>
-                <tr><th>Gender</th><td>${escapeHtml(emp.gender || 'Not specified')}</td><th>Date of Birth</th><td>${escapeHtml(emp.dob || 'Not specified')}</td></tr>
-                <tr><th>Civil Status</th><td>${escapeHtml(emp.civilStatus || 'Single')}</td><th>Contact Number</th><td>${escapeHtml(emp.phone || 'None')}</td></tr>
-                <tr><th>Email Address</th><td colspan="3">${escapeHtml(emp.email || 'None')}</td></tr>
-                <tr><th>Residential Address</th><td colspan="3">${escapeHtml(emp.address || 'San Jose, Occidental Mindoro')}</td></tr>
+                <tr><th>Gender</th><td>${escapeHtml(emp.gender || '')}</td><th>Date of Birth</th><td>${escapeHtml(emp.dob || '')}</td></tr>
+                <tr><th>Civil Status</th><td>${escapeHtml(emp.civilStatus || '')}</td><th>Contact Number</th><td>${escapeHtml(emp.phone || '')}</td></tr>
+                <tr><th>Email Address</th><td colspan="3">${escapeHtml(emp.email || '')}</td></tr>
+                <tr><th>Residential Address</th><td colspan="3">${escapeHtml(emp.address || '')}</td></tr>
             </table>
 
             <div class="section-title">2. PROFESSIONAL CREDENTIALS &amp; EDUCATION</div>
             <table>
-                <tr><th>PRC License No.</th><td><strong style="font-family:monospace;">${escapeHtml(emp.prcNo || 'N/A')}</strong></td><th>PRC License Expiry</th><td>${escapeHtml(emp.prcExpiry || 'N/A')}</td></tr>
-                <tr><th>Highest Degree Earned</th><td>${escapeHtml(emp.degree || 'Bachelor of Secondary Education')}</td><th>Major / Specialization</th><td>${escapeHtml(emp.major || 'Education')}</td></tr>
-                <tr><th>College / Alma Mater</th><td colspan="3">${escapeHtml(emp.schoolGraduated || 'State University')}</td></tr>
+                <tr><th>PRC License No.</th><td><strong style="font-family:monospace;">${escapeHtml(emp.prcNo || '')}</strong></td><th>PRC License Expiry</th><td>${escapeHtml(emp.prcExpiry || '')}</td></tr>
+                <tr><th>Highest Degree Earned</th><td>${escapeHtml(emp.degree || '')}</td><th>Major / Specialization</th><td>${escapeHtml(emp.major || '')}</td></tr>
+                <tr><th>College / Alma Mater</th><td colspan="3">${escapeHtml(emp.schoolGraduated || '')}</td></tr>
             </table>
 
             <div class="section-title">3. STATUTORY GOVERNMENT IDENTIFICATION</div>
             <table>
-                <tr><th>SSS Number</th><td><strong style="font-family:monospace;">${escapeHtml(emp.sss || 'N/A')}</strong></td><th>PhilHealth Number</th><td><strong style="font-family:monospace;">${escapeHtml(emp.philhealth || 'N/A')}</strong></td></tr>
-                <tr><th>Pag-IBIG / HDMF</th><td><strong style="font-family:monospace;">${escapeHtml(emp.pagibig || 'N/A')}</strong></td><th>Tax Identification No. (TIN)</th><td><strong style="font-family:monospace;">${escapeHtml(emp.tin || 'N/A')}</strong></td></tr>
+                <tr><th>SSS Number</th><td><strong style="font-family:monospace;">${escapeHtml(emp.sss || '')}</strong></td><th>PhilHealth Number</th><td><strong style="font-family:monospace;">${escapeHtml(emp.philhealth || '')}</strong></td></tr>
+                <tr><th>Pag-IBIG / HDMF</th><td><strong style="font-family:monospace;">${escapeHtml(emp.pagibig || '')}</strong></td><th>Tax Identification No. (TIN)</th><td><strong style="font-family:monospace;">${escapeHtml(emp.tin || '')}</strong></td></tr>
             </table>
 
             <div class="section-title">4. INSTITUTIONAL ASSIGNMENT &amp; LOAD</div>
             <table>
-                <tr><th>Designation / Position</th><td><strong>${escapeHtml(emp.position)}</strong></td><th>Department / Division</th><td>${escapeHtml(emp.department || 'Junior High School Faculty')}</td></tr>
-                <tr><th>Advisory Class / Section</th><td><strong>${escapeHtml(emp.advisoryClass || 'None')}</strong></td><th>Date of Appointment</th><td>${escapeHtml(emp.dateHired || '2024-06-10')}</td></tr>
-                <tr><th>Teaching Subjects Handled</th><td colspan="3">${escapeHtml(emp.subjects || 'General Curriculum')}</td></tr>
-                <tr><th>Compensation / Daily Rate</th><td>&#8369;${(emp.dailyRate || 363.60).toFixed(2)} / attended day</td><th>Payout Schedule</th><td>Semi-Monthly (15th &amp; 30th)</td></tr>
-                <tr><th>School Year</th><td>S.Y. ${escapeHtml(emp.schoolYear || '2026-2027')}</td><th>Employment Status</th><td>${escapeHtml(emp.employmentStatus || 'Active')}</td></tr>
+                <tr><th>Designation / Position</th><td><strong>${escapeHtml(emp.position || '')}</strong></td><th>Department / Division</th><td>${escapeHtml(emp.department || '')}</td></tr>
+                <tr><th>Advisory Class / Section</th><td><strong>${escapeHtml(emp.advisoryClass || '')}</strong></td><th>Date of Appointment</th><td>${escapeHtml(emp.dateHired || '')}</td></tr>
+                <tr><th>Teaching Subjects Handled</th><td colspan="3">${escapeHtml(emp.subjects || '')}</td></tr>
+                <tr><th>Compensation / Daily Rate</th><td>&#8369;${(emp.dailyRate !== undefined && emp.dailyRate !== null ? Number(emp.dailyRate) : 363.60).toFixed(2)} / attended day</td><th>Payout Schedule</th><td>Semi-Monthly (15th &amp; 30th)</td></tr>
+                <tr><th>School Year</th><td>${emp.schoolYear ? `S.Y. ${escapeHtml(emp.schoolYear)}` : ''}</td><th>Employment Status</th><td>${escapeHtml(emp.employmentStatus || 'Active')}</td></tr>
             </table>
 
             <div class="section-title">5. EMERGENCY CONTACT INFORMATION</div>
             <table>
-                <tr><th>Emergency Contact Person</th><td>${escapeHtml(emp.emergencyName || 'N/A')}</td><th>Relationship</th><td>${escapeHtml(emp.emergencyRelation || 'N/A')}</td></tr>
-                <tr><th>Emergency Contact Number</th><td colspan="3">${escapeHtml(emp.emergencyPhone || 'N/A')}</td></tr>
+                <tr><th>Emergency Contact Person</th><td>${escapeHtml(emp.emergencyName || '')}</td><th>Relationship</th><td>${escapeHtml(emp.emergencyRelation || '')}</td></tr>
+                <tr><th>Emergency Contact Number</th><td colspan="3">${escapeHtml(emp.emergencyPhone || '')}</td></tr>
             </table>
 
             <div class="signatures">
@@ -15486,6 +15518,8 @@ function saveTeacherPhotoModal() {
     }
 
     emp.photo = teacherPhotoPendingDataUrl || '';
+    emp._photoRemoved = !emp.photo;
+    emp.profileCustomized = true;
     
     try {
         localStorage.setItem(PAYROLL_STORAGE_KEY, JSON.stringify(all));
@@ -15497,11 +15531,31 @@ function saveTeacherPhotoModal() {
 
     if (activePhotoUploadEmp) {
         activePhotoUploadEmp.photo = emp.photo;
+        activePhotoUploadEmp._photoRemoved = emp._photoRemoved;
     }
     const targetEmpId = emp.id;
 
+    try {
+        const u = getCurrentUser();
+        if (u) {
+            const uId = String(u.empId || u.id || '').toLowerCase();
+            const uNo = String(u.employeeNo || '').toLowerCase();
+            if ((uId && uId === String(emp.id).toLowerCase()) || (uNo && uNo === String(emp.employeeNo || '').toLowerCase())) {
+                u.avatar = emp.photo;
+                currentUser = u;
+                window.currentUser = u;
+                const uStr = JSON.stringify(u);
+                sessionStorage.setItem(SESSION_KEY, uStr);
+                sessionStorage.setItem('mdsj_user', uStr);
+                if (typeof window.updateTopUserProfileUI === 'function') {
+                    window.updateTopUserProfileUI(u);
+                }
+            }
+        }
+    } catch(e) {}
+
     closeTeacherPhotoModal();
-    filterTeachersPage();
+    refreshTeachersPage();
     filterPayrollTable();
 
     const profModal = document.getElementById('teacherProfileModal');
