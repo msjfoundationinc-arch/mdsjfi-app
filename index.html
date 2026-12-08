@@ -14,6 +14,21 @@
         baseTag.href = (window.location.origin || '') + '/';
         if (!baseTag.parentNode) document.head.appendChild(baseTag);
     }
+    // Clear any legacy Service Workers or CacheStorage entries so browsers always fetch the latest version
+    if (window.location.protocol !== 'file:') {
+        try {
+            if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+                navigator.serviceWorker.getRegistrations().then(function(regs) {
+                    regs.forEach(function(r) { r.unregister(); });
+                }).catch(function() {});
+            }
+            if ('caches' in window && typeof caches.keys === 'function') {
+                caches.keys().then(function(keys) {
+                    keys.forEach(function(k) { caches.delete(k); });
+                }).catch(function() {});
+            }
+        } catch (e) {}
+    }
     </script>
     <!-- Vercel Speed Insights -->
     <script>
@@ -27,9 +42,9 @@
     <link rel="icon" type="image/png" sizes="48x48" href="favicon-48x48.png?v=20261121_10">
     <link rel="shortcut icon" href="favicon.ico?v=20261121_10">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261121_10">
-    <link rel="manifest" href="manifest.json">
+    <link rel="manifest" href="manifest.json?v=20261208_01">
     <meta name="theme-color" content="#0b2545">
-    <link rel="stylesheet" href="styles.css?v=20261205_02">
+    <link rel="stylesheet" href="styles.css?v=20261208_01">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -90,12 +105,12 @@
     })();
     </script>
     <!-- Philippine Geographic Dataset & Official Imported Student Matrix -->
-    <script src="ph-geo-data.js"></script>
-    <script src="imported-students-data.js"></script>
+    <script src="ph-geo-data.js?v=20261208_01"></script>
+    <script src="imported-students-data.js?v=20261208_01"></script>
     <!-- Offline Pure JS QR Code Engine -->
-    <script src="qrcode.js"></script>
+    <script src="qrcode.js?v=20261208_01"></script>
     <!-- Cash Flow Official Data Journal -->
-    <script src="cashflow_data.js"></script>
+    <script src="cashflow_data.js?v=20261208_01"></script>
     <script>
     // ---- FORCE-SEED: Always ensure latest official data is in localStorage ----
     try {
@@ -1161,6 +1176,9 @@
                     if (u.username) customPasswords[u.username.toLowerCase()] = newP;
                     if (u.employeeNo) customPasswords[u.employeeNo.toLowerCase()] = newP;
                     localStorage.setItem('mdsj_user_passwords', JSON.stringify(customPasswords));
+                    if (typeof window.pushAppStateToCloud === 'function') {
+                        window.pushAppStateToCloud('user_passwords', customPasswords);
+                    }
                 } catch(err) {}
             }
 
@@ -9310,14 +9328,14 @@
 
 
     <!-- Local Chart.js & SheetJS for 100% Offline Capability -->
-    <script src="chart.umd.min.js"></script>
-    <script src="xlsx.full.min.js"></script>
+    <script src="chart.umd.min.js?v=20261208_01"></script>
+    <script src="xlsx.full.min.js?v=20261208_01"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <!-- Webcam Facial Recognition & Biometric Attendance Engine -->
-    <script src="face-recognition.js"></script>
-    <script src="face-recognition-test.js"></script>
+    <script src="face-recognition.js?v=20261208_01"></script>
+    <script src="face-recognition-test.js?v=20261208_01"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261207_01"></script>
+    <script src="app.js?v=20261208_01"></script>
 </body>
 </html>
 
