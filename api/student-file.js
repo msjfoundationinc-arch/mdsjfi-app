@@ -277,10 +277,7 @@ module.exports = async function handler(req, res) {
 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cache-Control, Pragma');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -376,9 +373,7 @@ module.exports = async function handler(req, res) {
                 const fileExt = contentType.includes('png') ? 'png' : (contentType.includes('jpeg') || contentType.includes('jpg') ? 'jpg' : (isSig ? 'png' : 'pdf'));
                 res.setHeader('Content-Type', contentType);
                 res.setHeader('Content-Disposition', `inline; filename="${docType}.${fileExt}"`);
-                res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
-                res.setHeader('Pragma', 'no-cache');
-                res.setHeader('Expires', '0');
+                res.setHeader('Cache-Control', 'public, max-age=3600');
                 return res.send(buf);
               }
             }
@@ -435,7 +430,7 @@ module.exports = async function handler(req, res) {
         if (studentDocs && typeof studentDocs === 'object') {
           for (const [docName, docVal] of Object.entries(studentDocs)) {
             const cleanName = normalizeDocType(docName);
-            const fileUrl = `/api/student-file?id=${encodeURIComponent(rawId)}&type=${encodeURIComponent(cleanName)}&raw=1&v=${Date.now()}`;
+            const fileUrl = `/api/student-file?id=${encodeURIComponent(rawId)}&type=${encodeURIComponent(cleanName)}&raw=1`;
             if (docVal && cleanName && !files[cleanName]) {
               files[cleanName] = fileUrl;
             }

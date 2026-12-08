@@ -30,20 +30,6 @@ let studentFileHandler = null;
         } catch (err) {}
     }
 })();
-let appStateHandler = null;
-(async () => {
-    try {
-        const mod = await import('./api/app-state.js');
-        appStateHandler = mod.default || mod;
-    } catch (e) {
-        try {
-            appStateHandler = require('./api/app-state.js');
-            if (appStateHandler && appStateHandler.default) {
-                appStateHandler = appStateHandler.default;
-            }
-        } catch (err) {}
-    }
-})();
 
 const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
@@ -166,42 +152,6 @@ const server = http.createServer(async (req, res) => {
             return;
         }
         return studentFileHandler(req, res);
-    }
-
-    if (pathname === '/api/app-state' || pathname.startsWith('/api/app-state/')) {
-        if (!appStateHandler) {
-            try {
-                const mod = await import('./api/app-state.js');
-                appStateHandler = mod.default || mod;
-            } catch (err) {
-                console.error('[Server] appStateHandler load error:', err.message);
-                res.writeHead(500, { 'Content-Type': 'application/json' });
-                return res.end(JSON.stringify({ error: err.message }));
-            }
-        }
-        if (!req.query) {
-            req.query = Object.fromEntries(url.searchParams.entries());
-        }
-        if (!res.status) {
-            res.status = function(code) { this.statusCode = code; return this; };
-        }
-        if (!res.json) {
-            res.json = function(data) {
-                this.setHeader('Content-Type', 'application/json');
-                this.end(JSON.stringify(data));
-                return this;
-            };
-        }
-        if (req.method === 'POST' && !req.body) {
-            let rawBody = '';
-            req.on('data', chunk => rawBody += chunk);
-            req.on('end', () => {
-                try { req.body = JSON.parse(rawBody); } catch(e) { req.body = {}; }
-                return appStateHandler(req, res);
-            });
-            return;
-        }
-        return appStateHandler(req, res);
     }
 
     // Direct Student Profile SPA Route (/student/:id or /profile/:id)
