@@ -42,9 +42,9 @@
     <link rel="icon" type="image/png" sizes="48x48" href="favicon-48x48.png?v=20261121_10">
     <link rel="shortcut icon" href="favicon.ico?v=20261121_10">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261121_10">
-    <link rel="manifest" href="manifest.json?v=20261210_01">
+    <link rel="manifest" href="manifest.json?v=20261211_01">
     <meta name="theme-color" content="#0b2545">
-    <link rel="stylesheet" href="styles.css?v=20261210_01">
+    <link rel="stylesheet" href="styles.css?v=20261211_01">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -105,12 +105,12 @@
     })();
     </script>
     <!-- Philippine Geographic Dataset & Official Imported Student Matrix -->
-    <script src="ph-geo-data.js?v=20261210_01"></script>
-    <script src="imported-students-data.js?v=20261210_01"></script>
+    <script src="ph-geo-data.js?v=20261211_01"></script>
+    <script src="imported-students-data.js?v=20261211_01"></script>
     <!-- Offline Pure JS QR Code Engine -->
-    <script src="qrcode.js?v=20261210_01"></script>
+    <script src="qrcode.js?v=20261211_01"></script>
     <!-- Cash Flow Official Data Journal -->
-    <script src="cashflow_data.js?v=20261210_01"></script>
+    <script src="cashflow_data.js?v=20261211_01"></script>
     <script>
     // ---- FORCE-SEED: Always ensure latest official data is in localStorage ----
     try {
@@ -138,8 +138,8 @@
                 if (!val || typeof val !== 'string') return false;
                 var c = val.trim();
                 if (c.length < 20) return false;
-                if (c.indexOf('/api/student-photo') !== -1) return false;
                 if (c.indexOf('undefined') !== -1 || c.indexOf('null') !== -1) return false;
+                if (c.indexOf('/api/student-photo') === 0 || c.indexOf('/api/student-photo') !== -1) return true;
                 if (c.indexOf('data:image/') === 0) return c.length > 50;
                 if (c.indexOf('blob:') === 0) return c.length > 15;
                 if (c.indexOf('http://') === 0 || c.indexOf('https://') === 0) return true;
@@ -9349,14 +9349,14 @@
 
 
     <!-- Local Chart.js & SheetJS for 100% Offline Capability -->
-    <script src="chart.umd.min.js?v=20261210_01"></script>
-    <script src="xlsx.full.min.js?v=20261210_01"></script>
+    <script src="chart.umd.min.js?v=20261211_01"></script>
+    <script src="xlsx.full.min.js?v=20261211_01"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <!-- Webcam Facial Recognition & Biometric Attendance Engine -->
-    <script src="face-recognition.js?v=20261210_01"></script>
-    <script src="face-recognition-test.js?v=20261210_01"></script>
+    <script src="face-recognition.js?v=20261211_01"></script>
+    <script src="face-recognition-test.js?v=20261211_01"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261210_01"></script>
+    <script src="app.js?v=20261211_01"></script>
 </body>
 </html>
 

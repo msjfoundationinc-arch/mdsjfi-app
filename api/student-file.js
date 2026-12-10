@@ -9,7 +9,8 @@ const {
   parseJsonBody
 } = require('./_upstash');
 
-const MAX_FILE_BYTES = 850 * 1024; // ~850 KB cap to stay safely under Upstash 1MB REST limit
+const MAX_FILE_BYTES = Math.floor(4.2 * 1024 * 1024); // < 4.2 MB Base64 (~3 MB raw PDF under Vercel 4.5 MB limit)
+const CHUNK_CHAR_SIZE = 600 * 1024; // ~600 KB per Redis key to stay safely under Upstash 1 MB REST limit
 const memoryFileStore = new Map();
 
 function getStoragePaths() {
@@ -224,7 +225,16 @@ module.exports = async function handler(req, res) {
               const rawVal = await upstashCommand(upstash.url, upstash.token, ['GET', redisFileKey(ck, tv)]).catch(() => null);
               if (rawVal) {
                 const parsed = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
-                const rawData = parsed && (parsed.data || parsed.dataUrl);
+                let rawData = parsed && (parsed.data || parsed.dataUrl);
+                if (!rawData && parsed && Number(parsed.chunks) > 0) {
+                  const parts = [];
+                  for (let ci = 0; ci < Number(parsed.chunks); ci++) {
+                    const chunkPart = await upstashCommand(upstash.url, upstash.token, ['GET', `${redisFileKey(ck, tv)}:chunk:${ci}`]).catch(() => null);
+                    if (typeof chunkPart !== 'string') { parts.length = 0; break; }
+                    parts.push(chunkPart);
+                  }
+                  if (parts.length === Number(parsed.chunks)) rawData = parts.join('');
+                }
                 if (rawData && typeof rawData === 'string') {
                   if (rawData.startsWith('http://') || rawData.startsWith('https://')) {
                     return res.redirect(302, rawData);
@@ -361,14 +371,30 @@ module.exports = async function handler(req, res) {
 
     if (upstash.configured) {
       try {
-        const record = {
-          data: rawData,
-          name: fileName,
-          contentType,
-          updatedAt: nowTs,
-          byteSize
-        };
-        await upstashCommand(upstash.url, upstash.token, ['SET', redisFileKey(key, docType), JSON.stringify(record)]);
+        const primaryKey = redisFileKey(key, docType);
+        if (rawData.length > CHUNK_CHAR_SIZE) {
+          const totalChunks = Math.ceil(rawData.length / CHUNK_CHAR_SIZE);
+          for (let ci = 0; ci < totalChunks; ci++) {
+            const slice = rawData.slice(ci * CHUNK_CHAR_SIZE, (ci + 1) * CHUNK_CHAR_SIZE);
+            await upstashCommand(upstash.url, upstash.token, ['SET', `${primaryKey}:chunk:${ci}`, slice]);
+          }
+          await upstashCommand(upstash.url, upstash.token, ['SET', primaryKey, JSON.stringify({
+            chunks: totalChunks,
+            name: fileName,
+            contentType,
+            updatedAt: nowTs,
+            byteSize
+          })]);
+        } else {
+          const record = {
+            data: rawData,
+            name: fileName,
+            contentType,
+            updatedAt: nowTs,
+            byteSize
+          };
+          await upstashCommand(upstash.url, upstash.token, ['SET', primaryKey, JSON.stringify(record)]);
+        }
 
         // Update per-student index
         const idxKey = redisIndexKey(key);
@@ -381,6 +407,7 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({
           ok: true,
           success: true,
+          key: primaryKey,
           cloudConfigured: true,
           persistedToCloud: true,
           storage: 'upstash-redis',
@@ -423,7 +450,11 @@ module.exports = async function handler(req, res) {
       const candidateKeys = Array.from(new Set([key, ...lookupKeys.map(normalizeKey)])).filter(Boolean);
       const delRedisKeys = [];
       for (const ck of candidateKeys) {
-        for (const tv of typeVariants) delRedisKeys.push(redisFileKey(ck, tv));
+        for (const tv of typeVariants) {
+          const fk = redisFileKey(ck, tv);
+          delRedisKeys.push(fk);
+          for (let ci = 0; ci < 10; ci++) delRedisKeys.push(`${fk}:chunk:${ci}`);
+        }
         try {
           const idxKey = redisIndexKey(ck);
           const rawIdx = await upstashCommand(upstash.url, upstash.token, ['GET', idxKey]).catch(() => null);

@@ -269,6 +269,7 @@ module.exports = async function handler(req, res) {
         return res.status(200).json({
           ok: true,
           success: true,
+          key: primaryRedisKey,
           cloudConfigured: true,
           persistedToCloud: true,
           storage: 'upstash-redis',

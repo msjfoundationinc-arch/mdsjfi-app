@@ -769,7 +769,7 @@ function unmarkPhotoDeleted(s) {
             localStorage.removeItem('mdsj_deleted_photo_' + k);
         }
     } catch(e) {}
-    try { if (typeof syncDeletedPhotoMarkersToCloud === 'function') syncDeletedPhotoMarkersToCloud(); } catch(e) {}
+    try { if (typeof syncDeletedPhotoMarkersToCloud === 'function') syncDeletedPhotoMarkersToCloud(true); } catch(e) {}
 }
 window.unmarkPhotoDeleted = unmarkPhotoDeleted;
 
@@ -777,8 +777,8 @@ function isValidPhotoString(str) {
     if (!str || typeof str !== 'string') return false;
     const clean = str.trim();
     if (clean.length < 20) return false;
-    if (clean.includes('/api/student-photo')) return false;
     if (clean.includes('undefined') || clean.includes('null')) return false;
+    if (clean.startsWith('/api/student-photo') || clean.includes('/api/student-photo?')) return true;
     if (clean.startsWith('data:image/')) return clean.length > 50;
     if (clean.startsWith('blob:')) return clean.length > 15;
     if (clean.startsWith('http://') || clean.startsWith('https://')) return true;
@@ -881,6 +881,8 @@ function persistStudentPhoto(student, dataUrl) {
         if (typeof fetch === 'function' && typeof window !== 'undefined' && window.location && window.location.protocol.startsWith('http')) {
             const origin = getAppOrigin();
             const endpoint = (origin ? origin : '') + '/api/student-photo';
+            if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('syncing', 'Uploading photo...');
+            if (typeof showToast === 'function') showToast('Uploading photo to cloud...', 'info');
             fetch(endpoint, {
                 method: 'POST',
                 cache: 'no-store',
@@ -899,21 +901,34 @@ function persistStudentPhoto(student, dataUrl) {
                     const errMsg = (data && data.error) || `HTTP ${res.status}`;
                     console.error('[StudentPhoto] Remote persist failed:', errMsg);
                     if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', errMsg);
-                    if (typeof showToast === 'function') showToast(`Photo cloud sync failed: ${errMsg}`, 'warning');
+                    if (typeof showToast === 'function') showToast(`Photo cloud sync failed: ${errMsg}`, 'error');
                     return;
                 }
                 if (data && (data.success || data.ok)) {
                     console.log('[StudentPhoto] Successfully persisted to server for cross-device access:', student.id || student.lrn, data.url);
-                    if (typeof updateCloudSyncIndicator === 'function' && data.persistedToCloud) updateCloudSyncIndicator('synced', 'Photo synced');
+                    if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('synced', 'Photo saved to cloud');
+                    if (typeof showToast === 'function') showToast('Photo saved to cloud!', 'success');
                     const remoteRef = data.blobUrl || data.url;
                     if (remoteRef && (remoteRef.startsWith('http') || remoteRef.startsWith('/api/'))) {
                         student.blobPhoto = remoteRef;
+                        if (data.key) student.photoKey = data.key;
+                        try {
+                            const storedPhotos = JSON.parse(localStorage.getItem('mdsj_student_photos') || '{}');
+                            for (const k of lookupKeys) {
+                                if (!storedPhotos[k] || !storedPhotos[k].startsWith('data:image')) {
+                                    storedPhotos[k] = remoteRef;
+                                }
+                            }
+                            localStorage.setItem('mdsj_student_photos', JSON.stringify(storedPhotos));
+                        } catch(e) {}
+                        saveStudents({ immediate: true });
                     }
                 }
             })
             .catch(err => {
                 console.error('[StudentPhoto] Remote persist network error:', err);
                 if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', err.message);
+                if (typeof showToast === 'function') showToast('Photo upload failed: ' + err.message, 'error');
             });
         }
     } catch(e) {
@@ -1074,6 +1089,10 @@ function enforceDeletedDocs(s) {
     if (deleted.escannexf || deleted.annexf || deleted.viewEscAnnexF || deleted.annex_f) {
         s.escAnnexFDoc = null;
     }
+    if (deleted.signature || deleted.sig) {
+        s.signature = null;
+        s.signatureUrl = '';
+    }
 }
 window.enforceDeletedDocs = enforceDeletedDocs;
 
@@ -1227,7 +1246,7 @@ function unmarkDocDeleted(s, docType) {
             localStorage.setItem('mdsj_deleted_docs_' + k, JSON.stringify(s._deletedDocs));
         }
     } catch(e) {}
-    try { if (typeof syncDeletedDocMarkersToCloud === 'function') syncDeletedDocMarkersToCloud(); } catch(e) {}
+    try { if (typeof syncDeletedDocMarkersToCloud === 'function') syncDeletedDocMarkersToCloud(true); } catch(e) {}
 }
 window.unmarkDocDeleted = unmarkDocDeleted;
 
@@ -1257,6 +1276,15 @@ function persistStudentDoc(student, docType, docObj) {
         if (typeof fetch === 'function' && typeof window !== 'undefined' && window.location && window.location.protocol.startsWith('http')) {
             const origin = getAppOrigin();
             const endpoint = (origin ? origin : '') + '/api/student-file';
+            const rawB64 = String(docObj.data || '');
+            if (rawB64.length > Math.floor(4.2 * 1024 * 1024)) {
+                const sizeErr = 'File exceeds 3 MB raw / 4.2 MB Base64 cloud upload limit.';
+                if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', sizeErr);
+                if (typeof showToast === 'function') showToast(sizeErr, 'error');
+                return;
+            }
+            if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('syncing', `Uploading ${cleanType}...`);
+            if (typeof showToast === 'function') showToast(`Uploading ${cleanType} to cloud...`, 'info');
             fetch(endpoint, {
                 method: 'POST',
                 cache: 'no-store',
@@ -1279,18 +1307,22 @@ function persistStudentDoc(student, docType, docObj) {
                     const errMsg = (data && data.error) || `HTTP ${res.status}`;
                     console.error(`[StudentDoc] Remote persist failed (${cleanType}):`, errMsg);
                     if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', errMsg);
-                    if (typeof showToast === 'function') showToast(`Document cloud sync failed: ${errMsg}`, 'warning');
+                    if (typeof showToast === 'function') showToast(`Document cloud sync failed: ${errMsg}`, 'error');
                     return;
                 }
                 if (data && (data.success || data.ok)) {
                     console.log(`[StudentDoc] Persisted ${cleanType} to server for student ${student.id || student.lrn}:`, data.blobUrl || data.url);
-                    if (typeof updateCloudSyncIndicator === 'function' && data.persistedToCloud) updateCloudSyncIndicator('synced', 'Document synced');
+                    if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('synced', `${cleanType} saved to cloud`);
+                    if (typeof showToast === 'function') showToast(`${docObj.name || cleanType} saved to cloud!`, 'success');
                     if (docObj) {
                         const finalUrl = data.blobUrl || data.url;
                         if (finalUrl) {
                             docObj.url = finalUrl;
+                            if (data.key) docObj.cloudKey = data.key;
                             if (data.blobUrl) docObj.blobUrl = data.blobUrl;
-                            // Update mdsj_student_files with server URL so guest QR view can find it
+                            if (cleanType === 'signature' || cleanType === 'sig') {
+                                student.signatureUrl = finalUrl;
+                            }
                             try {
                                 const rawF = localStorage.getItem('mdsj_student_files') || '{}';
                                 const parsedF = JSON.parse(rawF);
@@ -1301,7 +1333,7 @@ function persistStudentDoc(student, docType, docObj) {
                                 }
                                 localStorage.setItem('mdsj_student_files', JSON.stringify(parsedF));
                             } catch(e) {}
-                            saveStudents({ syncToCloud: false });
+                            saveStudents({ immediate: true });
                         }
                     }
                 }
@@ -1309,6 +1341,7 @@ function persistStudentDoc(student, docType, docObj) {
             .catch(err => {
                 console.error(`[StudentDoc] Failed to persist ${cleanType}:`, err);
                 if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', err.message);
+                if (typeof showToast === 'function') showToast(`Document upload failed: ${err.message}`, 'error');
             });
         }
     } catch(e) {
@@ -1580,7 +1613,8 @@ function loadStudents() {
                 }
 
                 if (s.studentNumber === '2026-07001' || s.lrn === '110253190313') {
-                    if (!s.signature) s.signature = SAMPLE_SIG_DATA;
+                    const delD = getDeletedDocs(s);
+                    if (!s.signature && !delD.signature && !delD.sig) s.signature = SAMPLE_SIG_DATA;
                 }
             });
             students = [...officialCopy, ...retainedCustomStudents];
@@ -1955,7 +1989,7 @@ function mergeObjectCollections(localObj, remoteObj, remoteUpdatedAt, localUpdat
     return { merged: out, changedLocal, needsPushBack };
 }
 
-function syncDeletedPhotoMarkersToCloud() {
+function syncDeletedPhotoMarkersToCloud(immediate = false) {
     if (window._isHydratingCloudState || window._isInitializingLocalSeed) return;
     try {
         const map = {};
@@ -1963,12 +1997,12 @@ function syncDeletedPhotoMarkersToCloud() {
             const k = localStorage.key(i);
             if (k && k.startsWith('mdsj_deleted_photo_')) map[k] = localStorage.getItem(k);
         }
-        pushAppStateToCloud('deleted_photos', map);
+        pushAppStateToCloud('deleted_photos', map, Boolean(immediate));
     } catch (e) {}
 }
 window.syncDeletedPhotoMarkersToCloud = syncDeletedPhotoMarkersToCloud;
 
-function syncDeletedDocMarkersToCloud() {
+function syncDeletedDocMarkersToCloud(immediate = false) {
     if (window._isHydratingCloudState || window._isInitializingLocalSeed) return;
     try {
         const map = {};
@@ -1976,7 +2010,7 @@ function syncDeletedDocMarkersToCloud() {
             const k = localStorage.key(i);
             if (k && k.startsWith('mdsj_deleted_docs_')) map[k] = localStorage.getItem(k);
         }
-        pushAppStateToCloud('deleted_docs', map);
+        pushAppStateToCloud('deleted_docs', map, Boolean(immediate));
     } catch (e) {}
 }
 window.syncDeletedDocMarkersToCloud = syncDeletedDocMarkersToCloud;
@@ -8005,8 +8039,11 @@ function compressAndResizeImage(source, maxWidth, maxHeight, quality, callback) 
         ctx.fillRect(0, 0, targetWidth, targetHeight);
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
-        // Convert to JPEG at ~80% quality for optimal size & sharpness
-        const dataUrl = canvas.toDataURL('image/jpeg', q);
+        // Convert to JPEG at ~80% quality for optimal size & sharpness; auto-recompress if > 650 KB
+        let dataUrl = canvas.toDataURL('image/jpeg', q);
+        if (dataUrl.length > 650000) {
+            dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+        }
         callback(dataUrl);
     }
 
@@ -8048,7 +8085,7 @@ function compressAndResizeImage(source, maxWidth, maxHeight, quality, callback) 
 }
 
 function optimizeImage(file, maxWidth, maxHeight, quality, callback) {
-    compressAndResizeImage(file, maxWidth || 400, maxHeight || 400, quality || 0.82, callback);
+    compressAndResizeImage(file, maxWidth || 1200, maxHeight || 1200, quality || 0.8, callback);
 }
 
 async function startStudentPhotoCamera() {
@@ -8311,13 +8348,13 @@ function validateDocumentFile(file, inputEl) {
     const hasPdfExt = fileName.toLowerCase().endsWith('.pdf');
     const isPdfMime = fileType === 'application/pdf' || fileType.includes('pdf') || (!fileType && hasPdfExt);
     const isPdf = hasPdfExt && isPdfMime;
-    const isUnderLimit = typeof file.size === 'number' && file.size <= 5 * 1024 * 1024;
+    const isUnderLimit = typeof file.size === 'number' && file.size <= 3 * 1024 * 1024;
 
     if (!isPdf || !isUnderLimit) {
         if (inputEl) {
             try { inputEl.value = ''; } catch(e) {}
         }
-        showToast('File rejected: Only PDF files up to 5 MB are allowed.', 'error');
+        showToast('File rejected: Only PDF files up to 3 MB are allowed for cloud sync.', 'error');
         return false;
     }
     return true;
@@ -8552,7 +8589,14 @@ function saveSignaturePad() {
         return;
     }
     if (canvas && sigHasStrokes) {
-        if (hidden) hidden.value = canvas.toDataURL('image/png');
+        let sigDataUrl = canvas.toDataURL('image/png');
+        if (sigDataUrl.length > 180000) {
+            const webpUrl = canvas.toDataURL('image/webp', 0.85);
+            if (webpUrl && webpUrl.startsWith('data:image/webp') && webpUrl.length < sigDataUrl.length) {
+                sigDataUrl = webpUrl;
+            }
+        }
+        if (hidden) hidden.value = sigDataUrl;
     }
     lockSignaturePad(true);
     const viewBtn = document.getElementById('btnViewSig');
@@ -9002,7 +9046,7 @@ function initForm() {
                 }
 
                 enforceDeletedDocs(updated);
-                saveStudents();
+                saveStudents({ immediate: true });
                 if (updated.signature) {
                     lockSignaturePad(true);
                 }
@@ -9089,7 +9133,7 @@ function initForm() {
                 if (newStudent.escAnnexDDoc) persistStudentDoc(newStudent, 'escannexd', newStudent.escAnnexDDoc);
                 if (newStudent.escAnnexFDoc) persistStudentDoc(newStudent, 'escannexf', newStudent.escAnnexFDoc);
                 if (newStudent.signature) persistStudentDoc(newStudent, 'signature', { data: newStudent.signature, name: 'signature.png', type: 'image/png', size: 'Attached', dateUploaded: new Date().toISOString() });
-                saveStudents();
+                saveStudents({ immediate: true });
                 showToast(`Student ${newStudent.firstName} ${newStudent.lastName} enrolled successfully! Generated dedicated Mobile QR Pass.`, 'success');
                 if (typeof logActivity === 'function') {
                     logActivity('Student Enrolled', `New student ${newStudent.firstName} ${newStudent.lastName} (LRN: ${newStudent.lrn}) enrolled in Grade ${newStudent.gradeLevel} - ${newStudent.section || 'General'}`, newStudent);
