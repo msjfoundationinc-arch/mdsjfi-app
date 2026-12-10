@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
+const REDIS_STATE_KEY = 'mdsjfi:app-state';
+
 const ALLOWED_KEYS = new Set([
   'students',
   'cash_flow',
@@ -19,43 +21,62 @@ const ALLOWED_KEYS = new Set([
 
 const memoryStateStore = new Map();
 
-let blobPut = null;
-let blobList = null;
-let blobDel = null;
-let blobLoaded = false;
-
-function getBlobToken() {
-  if (process.env.BLOB_READ_WRITE_TOKEN) return process.env.BLOB_READ_WRITE_TOKEN.trim();
-  if (process.env.VERCEL_BLOB_READ_WRITE_TOKEN) return process.env.VERCEL_BLOB_READ_WRITE_TOKEN.trim();
-  if (process.env.STORAGE_BLOB_READ_WRITE_TOKEN) return process.env.STORAGE_BLOB_READ_WRITE_TOKEN.trim();
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.toUpperCase().includes('BLOB') && k.toUpperCase().includes('TOKEN') && typeof v === 'string' && v.trim()) {
-      return v.trim();
-    }
-  }
-  return undefined;
+function getUpstashConfig() {
+  const url = (
+    process.env.UPSTASH_REDIS_REST_URL ||
+    process.env.KV_REST_API_URL ||
+    ''
+  ).trim().replace(/\/+$/, '');
+  const token = (
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    ''
+  ).trim();
+  return { url, token, configured: Boolean(url && token) };
 }
 
-async function getBlobHelpers() {
-  if (blobLoaded && blobPut) return { put: blobPut, list: blobList, del: blobDel };
-  try {
-    const mod = await import('@vercel/blob');
-    blobPut = mod.put || (mod.default && mod.default.put);
-    blobList = mod.list || (mod.default && mod.default.list);
-    blobDel = mod.del || (mod.default && mod.default.del);
-    if (blobPut) blobLoaded = true;
-  } catch (e) {
-    try {
-      const mod = require('@vercel/blob');
-      blobPut = mod.put;
-      blobList = mod.list;
-      blobDel = mod.del;
-      if (blobPut) blobLoaded = true;
-    } catch (e2) {
-      console.warn('[AppState] @vercel/blob not available, using disk/memory fallback:', e2.message);
+async function upstashCommand(url, token, args) {
+  const resp = await fetch(url, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(args)
+  });
+
+  const payload = await resp.json().catch(() => null);
+  if (!resp.ok || (payload && payload.error)) {
+    const errMsg = (payload && payload.error) || `Upstash HTTP ${resp.status}`;
+    throw new Error(errMsg);
+  }
+  return payload ? payload.result : null;
+}
+
+async function readRedisCollections(url, token) {
+  const raw = await upstashCommand(url, token, ['GET', REDIS_STATE_KEY]);
+  if (!raw) return {};
+  const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  const source = (parsed && parsed.collections && typeof parsed.collections === 'object')
+    ? parsed.collections
+    : (parsed && typeof parsed === 'object' ? parsed : {});
+  const out = {};
+  for (const [k, entry] of Object.entries(source)) {
+    if (ALLOWED_KEYS.has(k) && entry && typeof entry === 'object' && 'data' in entry) {
+      out[k] = entry;
+      memoryStateStore.set(k, entry);
     }
   }
-  return { put: blobPut, list: blobList, del: blobDel };
+  return out;
+}
+
+async function writeRedisCollections(url, token, collectionsObj) {
+  const serialized = JSON.stringify({
+    collections: collectionsObj,
+    updatedAt: Date.now()
+  });
+  await upstashCommand(url, token, ['SET', REDIS_STATE_KEY, serialized]);
 }
 
 function getStoragePaths() {
@@ -121,6 +142,8 @@ function saveStateToDisk(key, entry) {
 
 function setNoCacheHeaders(res) {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+  res.setHeader('CDN-Cache-Control', 'no-store');
+  res.setHeader('Vercel-CDN-Cache-Control', 'no-store');
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
 }
@@ -142,7 +165,7 @@ module.exports = async function handler(req, res) {
   wrapResponse(res);
 
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cache-Control, Pragma');
   setNoCacheHeaders(res);
 
@@ -158,7 +181,7 @@ module.exports = async function handler(req, res) {
   }
   req.query = req.query || {};
 
-  const token = getBlobToken();
+  const upstash = getUpstashConfig();
   const isVercel = Boolean(process.env.VERCEL);
 
   if (req.method === 'GET') {
@@ -167,55 +190,22 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ ok: false, error: 'Invalid state key' });
     }
 
-    const collections = {};
-    let usedBlob = false;
-    let blobError = null;
+    let collections = {};
+    let redisError = null;
+    let readFromRedis = false;
 
-    // Tier 1: Read latest blobs from Vercel Blob when configured
-    const { list } = await getBlobHelpers();
-    if (list && token) {
+    if (upstash.configured) {
       try {
-        const prefix = reqKey ? `app-state/${reqKey}-` : 'app-state/';
-        const { blobs } = await list({ prefix, token });
-        if (blobs && blobs.length > 0) {
-          usedBlob = true;
-          const latestByKey = new Map();
-          for (const b of blobs) {
-            const fname = (b.pathname || '').split('/').pop() || '';
-            const match = fname.match(/^([a-z0-9_]+)-\d+/i);
-            const k = match ? match[1] : fname.replace(/\.json$/i, '');
-            if (!ALLOWED_KEYS.has(k)) continue;
-            if (reqKey && k !== reqKey) continue;
-            const prev = latestByKey.get(k);
-            if (!prev || new Date(b.uploadedAt).getTime() > new Date(prev.uploadedAt).getTime()) {
-              latestByKey.set(k, b);
-            }
-          }
-
-          await Promise.all(Array.from(latestByKey.entries()).map(async ([k, blob]) => {
-            try {
-              const bustUrl = blob.url.includes('?') ? `${blob.url}&v=${Date.now()}` : `${blob.url}?v=${Date.now()}`;
-              const resp = await fetch(bustUrl, { cache: 'no-store' });
-              if (resp.ok) {
-                const parsed = await resp.json();
-                if (parsed && typeof parsed === 'object' && 'data' in parsed) {
-                  collections[k] = parsed;
-                  memoryStateStore.set(k, parsed);
-                }
-              }
-            } catch (fetchErr) {
-              console.warn(`[AppState] Failed fetching blob for ${k}:`, fetchErr.message);
-            }
-          }));
-        }
+        collections = await readRedisCollections(upstash.url, upstash.token);
+        readFromRedis = true;
       } catch (err) {
-        blobError = err.message;
-        console.warn('[AppState] Vercel Blob list warning:', err.message);
+        redisError = err.message;
+        console.warn('[AppState] Upstash Redis GET warning:', err.message);
       }
     }
 
-    // Tier 2: Merge local disk/memory state (used locally; never treated as cross-PC persistent on Vercel when unconfigured)
-    if (!isVercel || token) {
+    // Merge local disk/memory fallback in non-Vercel local mode or as backup when Redis is configured
+    if (!isVercel || upstash.configured) {
       loadStateFromDisk();
       for (const k of ALLOWED_KEYS) {
         if (reqKey && k !== reqKey) continue;
@@ -229,19 +219,22 @@ module.exports = async function handler(req, res) {
       }
     }
 
+    const filteredCollections = reqKey ? undefined : collections;
+
     return res.status(200).json({
       ok: true,
-      cloudConfigured: Boolean(token),
+      cloudConfigured: upstash.configured,
       isVercel,
-      storage: usedBlob ? 'vercel-blob' : (token ? 'vercel-blob-empty' : (isVercel ? 'ephemeral-unconfigured' : 'local-disk')),
-      blobError,
-      collections: reqKey ? undefined : collections,
+      storage: upstash.configured ? (readFromRedis ? 'upstash-redis' : 'upstash-redis-error') : (isVercel ? 'ephemeral-unconfigured' : 'local-disk'),
+      redisError,
+      blobError: redisError,
+      collections: filteredCollections,
       key: reqKey || undefined,
       entry: reqKey ? (collections[reqKey] || null) : undefined
     });
   }
 
-  if (req.method === 'POST') {
+  if (req.method === 'POST' || req.method === 'PUT') {
     if (!req.body) {
       try {
         let rawBody = '';
@@ -286,68 +279,56 @@ module.exports = async function handler(req, res) {
       return res.status(400).json({ ok: false, error: 'Missing valid key and data' });
     }
 
-    if (isVercel && !token) {
+    if (isVercel && !upstash.configured) {
       return res.status(200).json({
         ok: true,
         cloudConfigured: false,
         persistedToCloud: false,
         isVercel: true,
         storage: 'ephemeral-unconfigured',
-        blobError: 'BLOB_READ_WRITE_TOKEN is not configured in Vercel Storage Environment Variables.',
+        redisError: 'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are not configured in Vercel Environment Variables.',
+        blobError: 'UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN are not configured in Vercel Environment Variables.',
         savedKeys: []
       });
     }
 
-    const { put, list, del } = await getBlobHelpers();
     const results = {};
-    let blobError = null;
-    let savedToBlob = false;
+    let redisError = null;
+    let savedToRedis = false;
 
     for (const [k, entry] of Object.entries(updatesMap)) {
       if (!isVercel) {
         saveStateToDisk(k, entry);
       }
-      results[k] = { updatedAt: entry.updatedAt, blobUrl: null };
+      results[k] = { updatedAt: entry.updatedAt };
+    }
 
-      if (put && token) {
-        try {
-          const ts = Date.now();
-          let existingUrls = [];
-          if (list && del) {
-            try {
-              const { blobs } = await list({ prefix: `app-state/${k}-`, token });
-              if (blobs && blobs.length > 0) existingUrls = blobs.map(b => b.url);
-            } catch (e) {}
+    if (upstash.configured) {
+      try {
+        const currentCollections = await readRedisCollections(upstash.url, upstash.token).catch(() => ({}));
+        for (const [k, entry] of Object.entries(updatesMap)) {
+          const prev = currentCollections[k];
+          if (!prev || Number(entry.updatedAt || 0) >= Number(prev.updatedAt || 0)) {
+            currentCollections[k] = entry;
           }
-
-          const blob = await put(`app-state/${k}-${ts}.json`, JSON.stringify(entry), {
-            access: 'public',
-            contentType: 'application/json',
-            addRandomSuffix: true,
-            cacheControlMaxAge: 0,
-            token
-          });
-          if (blob && blob.url) {
-            savedToBlob = true;
-            results[k].blobUrl = blob.url;
-            if (del && existingUrls.length > 0) {
-              del(existingUrls, { token }).catch(() => {});
-            }
-          }
-        } catch (err) {
-          blobError = err.message;
-          console.error(`[AppState] Vercel Blob write error for ${k}:`, err.message);
+          memoryStateStore.set(k, currentCollections[k]);
         }
+        await writeRedisCollections(upstash.url, upstash.token, currentCollections);
+        savedToRedis = true;
+      } catch (err) {
+        redisError = err.message;
+        console.error('[AppState] Upstash Redis SET error:', err.message);
       }
     }
 
     return res.status(200).json({
       ok: true,
-      cloudConfigured: Boolean(token),
-      persistedToCloud: Boolean(token && savedToBlob),
+      cloudConfigured: upstash.configured,
+      persistedToCloud: Boolean(upstash.configured && savedToRedis),
       isVercel,
-      storage: savedToBlob ? 'vercel-blob' : (token ? 'vercel-blob-error' : 'local-disk'),
-      blobError,
+      storage: savedToRedis ? 'upstash-redis' : (upstash.configured ? 'upstash-redis-error' : 'local-disk'),
+      redisError,
+      blobError: redisError,
       savedKeys: Object.keys(updatesMap),
       results
     });
