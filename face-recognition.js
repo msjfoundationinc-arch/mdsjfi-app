@@ -56,6 +56,9 @@
     function saveEnrollments(list) {
         try {
             localStorage.setItem(ENROLLMENT_STORAGE_KEY, JSON.stringify(list || []));
+            if (typeof window !== 'undefined' && !window._isHydratingCloudState && !window._isInitializingLocalSeed && typeof window.pushAppStateToCloud === 'function') {
+                window.pushAppStateToCloud('face_enrollments', list || []);
+            }
             return true;
         } catch(e) {
             console.error('Error saving face enrollments:', e);
@@ -107,6 +110,9 @@
     function saveAttendanceLogs(list) {
         try {
             localStorage.setItem(LOGS_STORAGE_KEY, JSON.stringify(list || []));
+            if (typeof window !== 'undefined' && !window._isHydratingCloudState && !window._isInitializingLocalSeed && typeof window.pushAppStateToCloud === 'function') {
+                window.pushAppStateToCloud('face_logs', list || []);
+            }
             return true;
         } catch(e) {
             console.error('Error saving attendance logs:', e);
@@ -117,6 +123,9 @@
     function clearAllAttendanceLogs() {
         try {
             localStorage.setItem(LOGS_STORAGE_KEY, JSON.stringify([]));
+            if (typeof window !== 'undefined' && !window._isHydratingCloudState && !window._isInitializingLocalSeed && typeof window.pushAppStateToCloud === 'function') {
+                window.pushAppStateToCloud('face_logs', []);
+            }
             return true;
         } catch(e) {
             return false;

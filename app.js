@@ -752,10 +752,11 @@ function markPhotoDeleted(s) {
             const sParam = encodeURIComponent(s.id || s.studentNumber || s.lrn || '');
             const lrnParam = encodeURIComponent(s.lrn || '');
             const stuNumParam = encodeURIComponent(s.studentNumber || '');
-            fetch(`${endpoint}?id=${sParam}&lrn=${lrnParam}&studentNumber=${stuNumParam}`, { method: 'DELETE' })
+            fetch(`${endpoint}?id=${sParam}&lrn=${lrnParam}&studentNumber=${stuNumParam}`, { method: 'DELETE', cache: 'no-store' })
                 .catch(err => console.error('[StudentPhoto] Remote delete error:', err));
         }
     } catch(e) {}
+    try { if (typeof syncDeletedPhotoMarkersToCloud === 'function') syncDeletedPhotoMarkersToCloud(); } catch(e) {}
 }
 window.markPhotoDeleted = markPhotoDeleted;
 
@@ -768,6 +769,7 @@ function unmarkPhotoDeleted(s) {
             localStorage.removeItem('mdsj_deleted_photo_' + k);
         }
     } catch(e) {}
+    try { if (typeof syncDeletedPhotoMarkersToCloud === 'function') syncDeletedPhotoMarkersToCloud(); } catch(e) {}
 }
 window.unmarkPhotoDeleted = unmarkPhotoDeleted;
 
@@ -872,6 +874,7 @@ function persistStudentPhoto(student, dataUrl) {
 
     // Sync student.photo in-memory
     student.photo = dataUrl;
+    student._photoUpdatedAt = Date.now();
 
     // Asynchronously push to server storage for cross-device mobile QR scanning
     try {
@@ -880,7 +883,8 @@ function persistStudentPhoto(student, dataUrl) {
             const endpoint = (origin ? origin : '') + '/api/student-photo';
             fetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
                 body: JSON.stringify({
                     id: student.id,
                     lrn: student.lrn,
@@ -929,16 +933,20 @@ function fetchRemoteStudentPhoto(s, callback) {
         if (typeof fetch === 'function' && typeof window !== 'undefined' && window.location && window.location.protocol.startsWith('http')) {
             const origin = getAppOrigin();
             const endpoint = (origin ? origin : '') + '/api/student-photo?id=' + encodeURIComponent(studentKey) + '&lrn=' + encodeURIComponent(s.lrn || '') + '&studentNumber=' + encodeURIComponent(s.studentNumber || '') + '&v=' + Date.now();
-            fetch(endpoint)
+            fetch(endpoint, { cache: 'no-store', headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' } })
                 .then(res => res.ok ? res.json() : null)
                 .then(data => {
                     if (isPhotoDeleted(s)) return;
                     if (data && data.photo && isValidPhotoString(data.photo)) {
                         const existingLocal = getStudentPhoto(s);
-                        if (existingLocal && existingLocal.startsWith('data:image')) {
+                        const remoteTime = data.uploadedAt ? new Date(data.uploadedAt).getTime() : 0;
+                        const localTime = Number(s._photoUpdatedAt) || 0;
+                        if (existingLocal && existingLocal.startsWith('data:image') && (!remoteTime || (localTime && remoteTime <= localTime))) {
                             return;
                         }
                         s.photo = data.photo;
+                        if (data.blobUrl || data.isBlob) s.blobPhoto = data.photo;
+                        if (remoteTime) s._photoUpdatedAt = remoteTime;
                         try {
                             const storedPhotos = JSON.parse(localStorage.getItem('mdsj_student_photos') || '{}');
                             const lookupKeys = getStudentLookupKeys(s);
@@ -1160,10 +1168,11 @@ function markDocDeleted(s, docType) {
             const sParam = encodeURIComponent(s.id || s.studentNumber || s.lrn || '');
             const lrnParam = encodeURIComponent(s.lrn || '');
             const stuNumParam = encodeURIComponent(s.studentNumber || '');
-            fetch(`${endpoint}?id=${sParam}&lrn=${lrnParam}&studentNumber=${stuNumParam}&type=${encodeURIComponent(cleanType)}`, { method: 'DELETE' })
+            fetch(`${endpoint}?id=${sParam}&lrn=${lrnParam}&studentNumber=${stuNumParam}&type=${encodeURIComponent(cleanType)}`, { method: 'DELETE', cache: 'no-store' })
                 .catch(err => console.error('[StudentDoc] Remote delete error:', err));
         }
     } catch(e) {}
+    try { if (typeof syncDeletedDocMarkersToCloud === 'function') syncDeletedDocMarkersToCloud(); } catch(e) {}
 }
 window.markDocDeleted = markDocDeleted;
 
@@ -1221,6 +1230,7 @@ function unmarkDocDeleted(s, docType) {
             localStorage.setItem('mdsj_deleted_docs_' + k, JSON.stringify(s._deletedDocs));
         }
     } catch(e) {}
+    try { if (typeof syncDeletedDocMarkersToCloud === 'function') syncDeletedDocMarkersToCloud(); } catch(e) {}
 }
 window.unmarkDocDeleted = unmarkDocDeleted;
 
@@ -1252,7 +1262,8 @@ function persistStudentDoc(student, docType, docObj) {
             const endpoint = (origin ? origin : '') + '/api/student-file';
             fetch(endpoint, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                cache: 'no-store',
+                headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
                 body: JSON.stringify({
                     id: student.id,
                     lrn: student.lrn,
@@ -1376,7 +1387,7 @@ function fetchRemoteStudentDocs(s, callback) {
         if (typeof fetch === 'function' && typeof window !== 'undefined' && window.location && window.location.protocol.startsWith('http')) {
             const origin = getAppOrigin();
             const endpoint = (origin ? origin : '') + '/api/student-file?id=' + encodeURIComponent(studentKey) + '&lrn=' + encodeURIComponent(s.lrn || '') + '&studentNumber=' + encodeURIComponent(s.studentNumber || '') + '&v=' + Date.now();
-            fetch(endpoint)
+            fetch(endpoint, { cache: 'no-store', headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' } })
                 .then(res => res.ok ? res.json() : null)
                 .then(data => {
                     const docs = data && (data.files || data.docs);
@@ -1567,7 +1578,7 @@ function loadStudents() {
                 }
             });
             students = [...officialCopy, ...retainedCustomStudents];
-            saveStudents();
+            saveStudents({ syncToCloud: false });
         }
     }
 
@@ -1629,34 +1640,630 @@ function loadStudents() {
             }).filter(Boolean);
         }
     });
-    saveStudents();
+    saveStudents({ syncToCloud: false });
     try { if (typeof reconcileUserCashFlowInflowsToSOA === 'function') reconcileUserCashFlowInflowsToSOA(); } catch (e) {}
 }
 
-function saveStudents() {
+function saveStudents(options = {}) {
+    let tracked = null;
+    const isUserEdit = !window._isHydratingCloudState && !window._isInitializingLocalSeed && (!options || options.syncToCloud !== false);
+    if (isUserEdit && typeof prepareTrackedArraySave === 'function') {
+        tracked = prepareTrackedArraySave(DB_KEY, 'students', students);
+        students = tracked.list;
+    }
     try {
         localStorage.setItem(DB_KEY, JSON.stringify(students));
     } catch (e) {
         console.warn('LocalStorage save failed, retrying with compact media strip:', e);
         try {
-            const compact = (students || []).map(s => {
-                const copy = { ...s };
-                if (copy.photo && typeof copy.photo === 'string' && copy.photo.length > 2000 && copy.photo.startsWith('data:')) {
-                    copy.photo = '';
-                }
-                ['birthCertDoc', 'torDoc', 'studentCardDoc', 'escAnnexDDoc', 'escAnnexFDoc'].forEach(df => {
-                    if (copy[df] && copy[df].data && typeof copy[df].data === 'string' && copy[df].data.length > 2000 && copy[df].data.startsWith('data:')) {
-                        copy[df] = { ...copy[df], data: copy[df].url && !copy[df].url.startsWith('data:') ? copy[df].url : '' };
-                    }
-                });
-                return copy;
-            });
+            const compact = compactStudentsForCloud(students);
             localStorage.setItem(DB_KEY, JSON.stringify(compact));
         } catch (e2) {
             console.warn('LocalStorage compact save also failed:', e2);
         }
     }
+    try {
+        if (isUserEdit && typeof pushAppStateToCloud === 'function') {
+            pushAppStateToCloud('students', compactStudentsForCloud(students), Boolean(options && options.immediate), tracked && tracked.deletedIds);
+        }
+    } catch (e3) {}
 }
+
+// ======================== CROSS-DEVICE CLOUD SYNC ENGINE ========================
+const CLOUD_TIMESTAMPS_KEY = 'mdsj_cloud_timestamps';
+const CLOUD_DELETED_IDS_KEY = 'mdsj_cloud_deleted_ids';
+const _cloudPushTimers = {};
+let _cloudPullInFlight = null;
+let _lastCloudPullAt = 0;
+let _warnedUnconfiguredCloud = false;
+
+function getCloudTimestamps() {
+    try {
+        return JSON.parse(localStorage.getItem(CLOUD_TIMESTAMPS_KEY) || '{}') || {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function setCloudTimestamp(key, ts) {
+    try {
+        const map = getCloudTimestamps();
+        map[key] = Number(ts) || Date.now();
+        localStorage.setItem(CLOUD_TIMESTAMPS_KEY, JSON.stringify(map));
+    } catch (e) {}
+}
+
+function getAllCloudDeletedIds() {
+    try {
+        return JSON.parse(localStorage.getItem(CLOUD_DELETED_IDS_KEY) || '{}') || {};
+    } catch (e) {
+        return {};
+    }
+}
+
+function getCloudDeletedIds(cloudKey) {
+    const all = getAllCloudDeletedIds();
+    return (all[cloudKey] && typeof all[cloudKey] === 'object') ? all[cloudKey] : {};
+}
+
+function setCloudDeletedIds(cloudKey, map) {
+    try {
+        const all = getAllCloudDeletedIds();
+        all[cloudKey] = map || {};
+        localStorage.setItem(CLOUD_DELETED_IDS_KEY, JSON.stringify(all));
+    } catch (e) {}
+}
+
+function getRecordCanonicalKey(cloudKey, item) {
+    if (!item || typeof item !== 'object') return null;
+    if (cloudKey === 'students') {
+        if (item.id) return String(item.id).trim();
+        if (item.studentNumber) return 'STU-' + String(item.studentNumber).trim();
+        if (item.lrn) return 'LRN-' + String(item.lrn).trim();
+        return null;
+    }
+    if (cloudKey === 'faculty_payroll') {
+        return item.id ? String(item.id).trim() : (item.employeeNo ? 'EMP-' + String(item.employeeNo).trim() : null);
+    }
+    if (cloudKey === 'face_enrollments') {
+        return String(item.personId || item.id || '').trim() || null;
+    }
+    if (cloudKey === 'face_logs') {
+        if (item.id) return String(item.id).trim();
+        const who = item.personId || item.studentId || '';
+        return (who || item.timestamp) ? `${who}|${item.timestamp || ''}` : null;
+    }
+    if (cloudKey === 'cash_flow') {
+        if (item.id) return String(item.id).trim();
+        return `cf:${item.date || ''}|${item.orNumber || ''}|${item.particulars || ''}|${item.cashIn || 0}|${item.cashOut || 0}`;
+    }
+    return item.id ? String(item.id).trim() : null;
+}
+
+function stripTransientFieldsForDiff(item) {
+    if (!item || typeof item !== 'object') return JSON.stringify(item);
+    const copy = {};
+    Object.keys(item).sort().forEach(k => {
+        if (k === '_updatedAt') return;
+        copy[k] = item[k];
+    });
+    return JSON.stringify(copy);
+}
+
+function prepareTrackedArraySave(lsKey, cloudKey, nextList) {
+    const list = Array.isArray(nextList) ? nextList : [];
+    const nowTs = Date.now();
+    let prevList = [];
+    try {
+        const raw = localStorage.getItem(lsKey);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) prevList = parsed;
+        }
+    } catch (e) {}
+
+    const prevByKey = new Map();
+    prevList.forEach(item => {
+        const k = getRecordCanonicalKey(cloudKey, item);
+        if (k) prevByKey.set(k, item);
+    });
+
+    const deletedMap = { ...getCloudDeletedIds(cloudKey) };
+    const nextKeys = new Set();
+
+    const stamped = list.map(item => {
+        if (!item || typeof item !== 'object') return item;
+        const k = getRecordCanonicalKey(cloudKey, item);
+        if (k) {
+            nextKeys.add(k);
+            if (deletedMap[k]) delete deletedMap[k];
+        }
+        const prevItem = k ? prevByKey.get(k) : null;
+        if (!prevItem) {
+            if (!item._updatedAt) item._updatedAt = nowTs;
+        } else if (stripTransientFieldsForDiff(prevItem) !== stripTransientFieldsForDiff(item)) {
+            item._updatedAt = nowTs;
+        } else if (!item._updatedAt && prevItem._updatedAt) {
+            item._updatedAt = prevItem._updatedAt;
+        }
+        return item;
+    });
+
+    for (const [k] of prevByKey.entries()) {
+        if (!nextKeys.has(k)) {
+            deletedMap[k] = nowTs;
+        }
+    }
+
+    setCloudDeletedIds(cloudKey, deletedMap);
+    return { list: stamped, deletedIds: deletedMap };
+}
+
+function compactStudentsForCloud(list) {
+    return (list || []).map(s => {
+        if (!s || typeof s !== 'object') return s;
+        const copy = { ...s };
+        if (copy.photo && typeof copy.photo === 'string' && copy.photo.startsWith('data:') && copy.photo.length > 12000) {
+            copy.photo = (copy.blobPhoto && typeof isValidPhotoString === 'function' && isValidPhotoString(copy.blobPhoto)) ? copy.blobPhoto : '';
+        }
+        ['birthCertDoc', 'torDoc', 'studentCardDoc', 'escAnnexDDoc', 'escAnnexFDoc'].forEach(df => {
+            if (copy[df] && typeof copy[df] === 'object' && copy[df].data && typeof copy[df].data === 'string' && copy[df].data.startsWith('data:') && copy[df].data.length > 12000) {
+                const remoteUrl = copy[df].blobUrl || (copy[df].url && !copy[df].url.startsWith('data:') ? copy[df].url : '');
+                copy[df] = { ...copy[df], data: remoteUrl };
+            }
+        });
+        if (copy.signature && typeof copy.signature === 'string' && copy.signature.startsWith('data:') && copy.signature.length > 20000) {
+            copy.signature = copy.signatureUrl || '';
+        }
+        return copy;
+    });
+}
+
+function preserveLocalStudentMedia(merged, localMatch) {
+    if (!merged || !localMatch) return merged;
+    if (!merged.photo && !merged._deletedPhoto && localMatch.photo && (typeof isValidPhotoString !== 'function' || isValidPhotoString(localMatch.photo))) {
+        merged.photo = localMatch.photo;
+    }
+    ['birthCertDoc', 'torDoc', 'studentCardDoc', 'escAnnexDDoc', 'escAnnexFDoc'].forEach(df => {
+        if (merged[df] && !merged[df].data && localMatch[df] && localMatch[df].data) {
+            merged[df] = { ...merged[df], data: localMatch[df].data };
+        }
+    });
+    if (!merged.signature && localMatch.signature) {
+        merged.signature = localMatch.signature;
+    }
+    return merged;
+}
+
+function mergeArrayCollections(cloudKey, localList, remoteList, remoteDeletedIds, cloudUpdatedAt) {
+    const localArr = Array.isArray(localList) ? localList : [];
+    const remoteArr = Array.isArray(remoteList) ? remoteList : [];
+    const localDel = getCloudDeletedIds(cloudKey);
+    const remoteDel = (remoteDeletedIds && typeof remoteDeletedIds === 'object') ? remoteDeletedIds : {};
+
+    const mergedDel = { ...localDel };
+    for (const [k, ts] of Object.entries(remoteDel)) {
+        mergedDel[k] = Math.max(Number(mergedDel[k]) || 0, Number(ts) || 0);
+    }
+
+    const localMap = new Map();
+    localArr.forEach((item, idx) => {
+        const k = getRecordCanonicalKey(cloudKey, item) || `__idx_${idx}`;
+        localMap.set(k, item);
+    });
+
+    const remoteMap = new Map();
+    remoteArr.forEach((item, idx) => {
+        const k = getRecordCanonicalKey(cloudKey, item) || `__ridx_${idx}`;
+        remoteMap.set(k, item);
+    });
+
+    const allKeys = [];
+    const seen = new Set();
+    for (const k of remoteMap.keys()) { if (!seen.has(k)) { seen.add(k); allKeys.push(k); } }
+    for (const k of localMap.keys()) { if (!seen.has(k)) { seen.add(k); allKeys.push(k); } }
+
+    const merged = [];
+    let changedLocal = false;
+    let needsPushBack = false;
+
+    for (const k of allKeys) {
+        const lItem = localMap.get(k);
+        const rItem = remoteMap.get(k);
+        const lTs = lItem && lItem._updatedAt ? Number(lItem._updatedAt) : 0;
+        const rTs = rItem && rItem._updatedAt ? Number(rItem._updatedAt) : 0;
+        const delTs = Number(mergedDel[k]) || 0;
+
+        if (delTs > Math.max(lTs, rTs, Number(cloudUpdatedAt) || 0) || (delTs > 0 && delTs >= Math.max(lTs, rTs) && !(lItem && lTs > delTs) && !(rItem && rTs > delTs))) {
+            if (lItem) changedLocal = true;
+            if (rItem) needsPushBack = true;
+            continue;
+        }
+
+        if (rItem && !lItem) {
+            const cloneR = { ...rItem };
+            if (cloudKey === 'students' && typeof normalizeStudentNames === 'function') normalizeStudentNames(cloneR);
+            merged.push(cloneR);
+            changedLocal = true;
+            continue;
+        }
+
+        if (lItem && !rItem) {
+            if (remoteDel[k] && Number(remoteDel[k]) >= lTs) {
+                changedLocal = true;
+                continue;
+            }
+            merged.push(lItem);
+            if (lTs > 0) needsPushBack = true;
+            continue;
+        }
+
+        // Present in both
+        if (rTs > lTs) {
+            const win = cloudKey === 'students' ? preserveLocalStudentMedia({ ...rItem }, lItem) : { ...rItem };
+            if (cloudKey === 'students' && typeof normalizeStudentNames === 'function') normalizeStudentNames(win);
+            merged.push(win);
+            if (stripTransientFieldsForDiff(lItem) !== stripTransientFieldsForDiff(win)) changedLocal = true;
+        } else if (lTs > rTs) {
+            merged.push(lItem);
+            needsPushBack = true;
+        } else {
+            // Equal timestamps: prefer remote if collection updated on cloud and content differs
+            const win = cloudKey === 'students' ? preserveLocalStudentMedia({ ...rItem }, lItem) : { ...rItem };
+            if (cloudKey === 'students' && typeof normalizeStudentNames === 'function') normalizeStudentNames(win);
+            merged.push(win);
+            if (stripTransientFieldsForDiff(lItem) !== stripTransientFieldsForDiff(win)) changedLocal = true;
+        }
+    }
+
+    setCloudDeletedIds(cloudKey, mergedDel);
+    if (merged.length !== localArr.length) changedLocal = true;
+    return { merged, changedLocal, needsPushBack, deletedIds: mergedDel };
+}
+
+function mergeObjectCollections(localObj, remoteObj, remoteUpdatedAt, localUpdatedAt) {
+    const l = (localObj && typeof localObj === 'object' && !Array.isArray(localObj)) ? localObj : {};
+    const r = (remoteObj && typeof remoteObj === 'object' && !Array.isArray(remoteObj)) ? remoteObj : {};
+    const out = { ...l };
+    let changedLocal = false;
+    let needsPushBack = false;
+
+    for (const [k, rv] of Object.entries(r)) {
+        if (!(k in out)) {
+            out[k] = rv;
+            changedLocal = true;
+        } else if (JSON.stringify(out[k]) !== JSON.stringify(rv)) {
+            const lTime = out[k] && out[k].updatedAt ? new Date(out[k].updatedAt).getTime() : 0;
+            const rTime = rv && rv.updatedAt ? new Date(rv.updatedAt).getTime() : 0;
+            if (rTime > lTime || (rTime === lTime && Number(remoteUpdatedAt || 0) >= Number(localUpdatedAt || 0))) {
+                out[k] = rv;
+                changedLocal = true;
+            } else if (lTime > rTime) {
+                needsPushBack = true;
+            }
+        }
+    }
+    for (const k of Object.keys(l)) {
+        if (!(k in r)) needsPushBack = true;
+    }
+    return { merged: out, changedLocal, needsPushBack };
+}
+
+function syncDeletedPhotoMarkersToCloud() {
+    if (window._isHydratingCloudState || window._isInitializingLocalSeed) return;
+    try {
+        const map = {};
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('mdsj_deleted_photo_')) map[k] = localStorage.getItem(k);
+        }
+        pushAppStateToCloud('deleted_photos', map);
+    } catch (e) {}
+}
+window.syncDeletedPhotoMarkersToCloud = syncDeletedPhotoMarkersToCloud;
+
+function syncDeletedDocMarkersToCloud() {
+    if (window._isHydratingCloudState || window._isInitializingLocalSeed) return;
+    try {
+        const map = {};
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('mdsj_deleted_docs_')) map[k] = localStorage.getItem(k);
+        }
+        pushAppStateToCloud('deleted_docs', map);
+    } catch (e) {}
+}
+window.syncDeletedDocMarkersToCloud = syncDeletedDocMarkersToCloud;
+
+function pushAppStateToCloud(key, data, immediate = false, deletedIds = null) {
+    if (window._isHydratingCloudState || window._isInitializingLocalSeed) return Promise.resolve(null);
+    if (typeof fetch !== 'function' || typeof window === 'undefined' || !window.location || !window.location.protocol.startsWith('http')) {
+        return Promise.resolve(null);
+    }
+    const nowTs = Date.now();
+    setCloudTimestamp(key, nowTs);
+    const resolvedDeletedIds = deletedIds || getCloudDeletedIds(key);
+
+    const doSend = () => {
+        const origin = getAppOrigin();
+        const endpoint = (origin ? origin : '') + '/api/app-state';
+        const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+        const payload = {
+            key,
+            data,
+            deletedIds: resolvedDeletedIds,
+            updatedAt: nowTs,
+            updatedBy: (u && (u.username || u.displayName)) || 'system'
+        };
+        return fetch(endpoint, {
+            method: 'POST',
+            cache: 'no-store',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
+            body: JSON.stringify(payload)
+        })
+        .then(async res => {
+            const resJson = await res.json().catch(() => null);
+            if (!res.ok || (resJson && resJson.ok === false)) {
+                console.error(`[CloudSync] Failed saving '${key}' to server (HTTP ${res.status}):`, resJson && resJson.error);
+                window._mdsjCloudSyncStatus = { ok: false, error: (resJson && resJson.error) || `HTTP ${res.status}` };
+                return null;
+            }
+            if (resJson) {
+                window._mdsjCloudSyncStatus = {
+                    ok: Boolean(resJson.cloudConfigured || !resJson.isVercel),
+                    cloudConfigured: resJson.cloudConfigured,
+                    persistedToCloud: resJson.persistedToCloud,
+                    storage: resJson.storage,
+                    isVercel: resJson.isVercel,
+                    blobError: resJson.blobError
+                };
+                if (resJson.blobError) {
+                    console.warn(`[CloudSync] Cloud storage notice for '${key}':`, resJson.blobError);
+                }
+                if (resJson.isVercel && !resJson.cloudConfigured && !_warnedUnconfiguredCloud) {
+                    _warnedUnconfiguredCloud = true;
+                    console.warn('[CloudSync] BLOB_READ_WRITE_TOKEN is not configured on Vercel; edits are kept locally in this browser until Vercel Blob is connected in Vercel Storage.');
+                }
+            }
+            return resJson;
+        })
+        .catch(err => {
+            console.error(`[CloudSync] Network error pushing '${key}':`, err);
+            window._mdsjCloudSyncStatus = { ok: false, error: err.message };
+            return null;
+        });
+    };
+
+    if (immediate) {
+        if (_cloudPushTimers[key]) {
+            clearTimeout(_cloudPushTimers[key]);
+            delete _cloudPushTimers[key];
+        }
+        return doSend();
+    }
+    if (_cloudPushTimers[key]) clearTimeout(_cloudPushTimers[key]);
+    _cloudPushTimers[key] = setTimeout(() => {
+        delete _cloudPushTimers[key];
+        doSend();
+    }, 180);
+    return Promise.resolve(null);
+}
+window.pushAppStateToCloud = pushAppStateToCloud;
+
+async function pullAppStateFromCloud(options = {}) {
+    if (typeof fetch !== 'function' || typeof window === 'undefined' || !window.location || !window.location.protocol.startsWith('http')) return false;
+    const now = Date.now();
+    if (!options.force && _cloudPullInFlight) return _cloudPullInFlight;
+    if (!options.force && (now - _lastCloudPullAt) < 8000 && !options.initial) return false;
+
+    const origin = getAppOrigin();
+    const endpoint = `${origin ? origin : ''}/api/app-state?v=${now}&_ts=${Math.random().toString(36).slice(2, 7)}`;
+
+    _cloudPullInFlight = fetch(endpoint, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' }
+    })
+    .then(async res => {
+        if (!res.ok) {
+            console.error('[CloudSync] Failed loading cloud state (HTTP ' + res.status + ')');
+            return false;
+        }
+        const payload = await res.json().catch(() => null);
+        if (!payload || !payload.ok || !payload.collections) return false;
+
+        _lastCloudPullAt = Date.now();
+        const canTrustServerState = Boolean(payload.cloudConfigured) || payload.isVercel === false;
+        window._mdsjCloudSyncStatus = {
+            ok: canTrustServerState,
+            cloudConfigured: Boolean(payload.cloudConfigured),
+            storage: payload.storage,
+            isVercel: Boolean(payload.isVercel),
+            blobError: payload.blobError || null
+        };
+
+        if (!canTrustServerState) {
+            if (!_warnedUnconfiguredCloud) {
+                _warnedUnconfiguredCloud = true;
+                console.warn('[CloudSync] Cross-PC sync inactive: BLOB_READ_WRITE_TOKEN is not configured in Vercel Storage. Local browser data is preserved.');
+                if ((typeof isAdmin === 'function' && isAdmin() || typeof isRegistrar === 'function' && isRegistrar()) && typeof showToast === 'function') {
+                    showToast('Cloud Sync Setup Needed: Connect Vercel Blob (BLOB_READ_WRITE_TOKEN) in Vercel Dashboard -> Storage so edits appear on other computers.', 'warning');
+                }
+            }
+            return false;
+        }
+
+        const collections = payload.collections || {};
+        const localTs = getCloudTimestamps();
+        let changedAny = false;
+        let studentsUpdated = false;
+        const pushBackQueue = [];
+
+        window._isHydratingCloudState = true;
+        try {
+            // Array collections merged safely per record
+            const arrayCollections = [
+                { ck: 'students', lsKey: DB_KEY },
+                { ck: 'cash_flow', lsKey: CASH_FLOW_KEY },
+                { ck: 'faculty_payroll', lsKey: PAYROLL_STORAGE_KEY },
+                { ck: 'payroll_archives', lsKey: PAYROLL_ARCHIVES_STORAGE_KEY },
+                { ck: 'activities', lsKey: ACTIVITIES_KEY },
+                { ck: 'face_enrollments', lsKey: 'mdsj_face_enrollments' },
+                { ck: 'face_logs', lsKey: 'mdsj_face_attendance_logs' }
+            ];
+
+            for (const { ck, lsKey } of arrayCollections) {
+                let localArr = [];
+                try {
+                    const raw = localStorage.getItem(lsKey);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed)) localArr = parsed;
+                    }
+                } catch (e) {}
+
+                const remoteEntry = collections[ck];
+                if (!remoteEntry || !Array.isArray(remoteEntry.data)) {
+                    // Seed cloud once from local data if cloud doesn't have this collection yet
+                    if (localArr.length > 0 && canTrustServerState) {
+                        const outData = (ck === 'students') ? compactStudentsForCloud(localArr) : localArr;
+                        pushBackQueue.push({ ck, data: outData, deletedIds: getCloudDeletedIds(ck) });
+                    }
+                    continue;
+                }
+
+                const resMerge = mergeArrayCollections(
+                    ck,
+                    localArr,
+                    remoteEntry.data,
+                    remoteEntry.deletedIds,
+                    remoteEntry.updatedAt
+                );
+                if (resMerge.changedLocal) {
+                    const storedData = (ck === 'students') ? compactStudentsForCloud(resMerge.merged) : resMerge.merged;
+                    if (ck === 'students') students = resMerge.merged;
+                    try { localStorage.setItem(lsKey, JSON.stringify(storedData)); } catch (e) {}
+                    if (ck === 'payroll_archives') localStorage.setItem('mdsj_payroll_archives_initialized', 'true');
+                    if (ck === 'students') studentsUpdated = true;
+                    changedAny = true;
+                }
+                if (remoteEntry.updatedAt) setCloudTimestamp(ck, Math.max(Number(localTs[ck]) || 0, Number(remoteEntry.updatedAt) || 0));
+                if (resMerge.needsPushBack) {
+                    const outData = (ck === 'students') ? compactStudentsForCloud(resMerge.merged) : resMerge.merged;
+                    pushBackQueue.push({ ck, data: outData, deletedIds: resMerge.deletedIds });
+                }
+            }
+
+            // Object map collections merged by key
+            const mapCollections = [
+                { ck: 'exam_overrides', lsKey: 'mdsj_exam_overrides' },
+                { ck: 'user_passwords', lsKey: 'mdsj_user_passwords' }
+            ];
+            for (const { ck, lsKey } of mapCollections) {
+                let localObj = {};
+                try {
+                    const raw = localStorage.getItem(lsKey);
+                    if (raw) localObj = JSON.parse(raw) || {};
+                } catch (e) {}
+                const remoteEntry = collections[ck];
+                if (!remoteEntry || !remoteEntry.data || typeof remoteEntry.data !== 'object') {
+                    if (Object.keys(localObj).length > 0 && canTrustServerState) {
+                        pushBackQueue.push({ ck, data: localObj });
+                    }
+                    continue;
+                }
+                const resObj = mergeObjectCollections(localObj, remoteEntry.data, remoteEntry.updatedAt, localTs[ck]);
+                if (resObj.changedLocal) {
+                    try { localStorage.setItem(lsKey, JSON.stringify(resObj.merged)); } catch (e) {}
+                    changedAny = true;
+                }
+                if (remoteEntry.updatedAt) setCloudTimestamp(ck, Math.max(Number(localTs[ck]) || 0, Number(remoteEntry.updatedAt) || 0));
+                if (resObj.needsPushBack) pushBackQueue.push({ ck, data: resObj.merged });
+            }
+
+            // Custom school years union
+            const syEntry = collections.custom_school_years;
+            if (syEntry && Array.isArray(syEntry.data)) {
+                let localSy = [];
+                try { localSy = JSON.parse(localStorage.getItem('mdsj_custom_school_years') || '[]') || []; } catch (e) {}
+                const unionSy = Array.from(new Set([...localSy, ...syEntry.data]));
+                if (unionSy.length !== localSy.length) {
+                    localStorage.setItem('mdsj_custom_school_years', JSON.stringify(unionSy));
+                    changedAny = true;
+                }
+                setCloudTimestamp('custom_school_years', syEntry.updatedAt || Date.now());
+            }
+
+            // Deleted photo/doc marker maps
+            if (collections.deleted_photos && collections.deleted_photos.data && Number(collections.deleted_photos.updatedAt || 0) > (Number(localTs.deleted_photos) || 0)) {
+                const delMap = collections.deleted_photos.data || {};
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const lk = localStorage.key(i);
+                    if (lk && lk.startsWith('mdsj_deleted_photo_') && !(lk in delMap)) localStorage.removeItem(lk);
+                }
+                Object.entries(delMap).forEach(([k, v]) => localStorage.setItem(k, String(v)));
+                setCloudTimestamp('deleted_photos', collections.deleted_photos.updatedAt);
+                changedAny = true;
+            }
+            if (collections.deleted_docs && collections.deleted_docs.data && Number(collections.deleted_docs.updatedAt || 0) > (Number(localTs.deleted_docs) || 0)) {
+                const delMap = collections.deleted_docs.data || {};
+                for (let i = localStorage.length - 1; i >= 0; i--) {
+                    const lk = localStorage.key(i);
+                    if (lk && lk.startsWith('mdsj_deleted_docs_') && !(lk in delMap)) localStorage.removeItem(lk);
+                }
+                Object.entries(delMap).forEach(([k, v]) => localStorage.setItem(k, String(v)));
+                setCloudTimestamp('deleted_docs', collections.deleted_docs.updatedAt);
+                changedAny = true;
+            }
+        } finally {
+            window._isHydratingCloudState = false;
+        }
+
+        // Push back any newer local records/edits after hydration completes
+        if (pushBackQueue.length > 0 && canTrustServerState) {
+            pushBackQueue.forEach(item => {
+                pushAppStateToCloud(item.ck, item.data, true, item.deletedIds || null);
+            });
+        }
+
+        if (changedAny) {
+            if (studentsUpdated || collections.cash_flow || collections.deleted_photos || collections.deleted_docs) {
+                window._isInitializingLocalSeed = true;
+                try {
+                    if (typeof loadStudents === 'function') loadStudents();
+                } finally {
+                    window._isInitializingLocalSeed = false;
+                }
+            }
+            try { if (typeof populateSchoolYearDropdowns === 'function') populateSchoolYearDropdowns(); } catch (e) {}
+            try { if (typeof refreshAll === 'function') refreshAll(); } catch (e) {}
+            try {
+                const urlStuKey = (typeof getStudentIdFromUrl === 'function') ? getStudentIdFromUrl() : null;
+                if (urlStuKey && typeof findStudent === 'function' && typeof viewStudent === 'function') {
+                    const target = findStudent(urlStuKey);
+                    if (target) viewStudent(target.id);
+                } else if (typeof currentViewId !== 'undefined' && currentViewId) {
+                    const vModal = document.getElementById('viewModal');
+                    if (vModal && (vModal.classList.contains('active') || vModal.classList.contains('show'))) {
+                        viewStudent(currentViewId);
+                    }
+                }
+            } catch (e) {}
+        }
+        return changedAny;
+    })
+    .catch(err => {
+        console.warn('[CloudSync] Pull error:', err);
+        return false;
+    })
+    .finally(() => {
+        _cloudPullInFlight = null;
+    });
+
+    return _cloudPullInFlight;
+}
+window.pullAppStateFromCloud = pullAppStateFromCloud;
 
 // ======================== INITIALIZATION & AUTH ========================
 
@@ -1743,10 +2350,15 @@ function initApp() {
         }
     } catch(e) {}
 
-    loadStudents();
-    initGeoDropdowns();
-    try { getCashFlowEntries(); } catch(e) {}
-    try { getPayrollEmployees(); } catch(e) {}
+    window._isInitializingLocalSeed = true;
+    try {
+        loadStudents();
+        initGeoDropdowns();
+        try { getCashFlowEntries(); } catch(e) {}
+        try { getPayrollEmployees(); } catch(e) {}
+    } finally {
+        window._isInitializingLocalSeed = false;
+    }
     try { initDashboardQuickSearch(); } catch(e) {}
     try { applySidebarCollapseState(); } catch(e) {}
     try { if (typeof window.initThemeMode === 'function') window.initThemeMode(); } catch(e) {}
@@ -1816,6 +2428,37 @@ function initApp() {
             document.body.classList.add('app-hidden');
         }
     }
+
+    try {
+        if (typeof pullAppStateFromCloud === 'function') {
+            pullAppStateFromCloud({ initial: true, force: true }).then((updated) => {
+                if (updated) return;
+                const sKey = (typeof getStudentIdFromUrl === 'function') ? getStudentIdFromUrl() : null;
+                if (sKey && !directStudentTarget && typeof findStudent === 'function' && typeof viewStudent === 'function') {
+                    const found = findStudent(sKey);
+                    if (found) viewStudent(found.id);
+                }
+            });
+        }
+        if (!window._cloudSyncFocusBound && typeof window !== 'undefined' && window.addEventListener) {
+            window._cloudSyncFocusBound = true;
+            window.addEventListener('focus', () => {
+                try { if (typeof pullAppStateFromCloud === 'function') pullAppStateFromCloud({ reason: 'focus' }); } catch (e) {}
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'visible') {
+                    try { if (typeof pullAppStateFromCloud === 'function') pullAppStateFromCloud({ reason: 'visible' }); } catch (e) {}
+                }
+            });
+            if (!window._cloudSyncInterval) {
+                window._cloudSyncInterval = setInterval(() => {
+                    if (document.visibilityState === 'visible' && typeof pullAppStateFromCloud === 'function') {
+                        pullAppStateFromCloud({ reason: 'poll' });
+                    }
+                }, 25000);
+            }
+        }
+    } catch (e) {}
 }
 
 function showApp(user) {
@@ -1852,6 +2495,11 @@ function showApp(user) {
     document.body.classList.remove('app-hidden');
     document.documentElement.classList.remove('guest-qr-view', 'direct-profile-view');
     document.documentElement.classList.add('user-logged-in');
+    try {
+        if (typeof pullAppStateFromCloud === 'function') {
+            pullAppStateFromCloud({ reason: 'login', force: true });
+        }
+    } catch (e) {}
 
     if (isTeacher()) {
         document.body.classList.add('role-teacher');
@@ -2300,6 +2948,9 @@ function registerCustomSchoolYear(sy) {
             if (!customYears.includes(cleanSy)) {
                 customYears.push(cleanSy);
                 localStorage.setItem('mdsj_custom_school_years', JSON.stringify(customYears));
+                if (!window._isHydratingCloudState && !window._isInitializingLocalSeed && typeof pushAppStateToCloud === 'function') {
+                    pushAppStateToCloud('custom_school_years', customYears);
+                }
             }
         } catch(e) {}
         populateSchoolYearDropdowns();
@@ -8754,6 +9405,9 @@ function getActivities() {
 function clearActivities() {
     try {
         localStorage.setItem(ACTIVITIES_KEY, JSON.stringify([]));
+        if (!window._isHydratingCloudState && !window._isInitializingLocalSeed && typeof pushAppStateToCloud === 'function') {
+            pushAppStateToCloud('activities', []);
+        }
     } catch (e) {}
     refreshActivitiesPage();
     showToast('Current activities cleared successfully.', 'info');
@@ -8787,7 +9441,12 @@ function logActivity(category, actionDesc, student = null) {
     };
     activities.unshift(newAct);
     if (activities.length > 250) activities.pop();
-    try { localStorage.setItem(ACTIVITIES_KEY, JSON.stringify(activities)); } catch (e) {}
+    try {
+        localStorage.setItem(ACTIVITIES_KEY, JSON.stringify(activities));
+        if (!window._isHydratingCloudState && !window._isInitializingLocalSeed && typeof pushAppStateToCloud === 'function') {
+            pushAppStateToCloud('activities', activities);
+        }
+    } catch (e) {}
 
     const actPage = document.getElementById('page-activities');
     if (actPage && actPage.classList.contains('active')) {
@@ -9756,15 +10415,23 @@ function getCashFlowEntries() {
     }
     const initial = loadCashFlowInitialData();
     if (Array.isArray(initial) && initial.length > 0) {
-        saveCashFlowEntries(initial);
+        saveCashFlowEntries(initial, { syncToCloud: false });
         return initial;
     }
     return [];
 }
 
-function saveCashFlowEntries(entries) {
+function saveCashFlowEntries(entries, options = {}) {
+    let tracked = null;
+    const isUserEdit = !window._isHydratingCloudState && !window._isInitializingLocalSeed && (!options || options.syncToCloud !== false);
+    const listToSave = (isUserEdit && typeof prepareTrackedArraySave === 'function')
+        ? ((tracked = prepareTrackedArraySave(CASH_FLOW_KEY, 'cash_flow', entries)).list)
+        : entries;
     try {
-        localStorage.setItem(CASH_FLOW_KEY, JSON.stringify(entries));
+        localStorage.setItem(CASH_FLOW_KEY, JSON.stringify(listToSave));
+        if (isUserEdit && typeof pushAppStateToCloud === 'function') {
+            pushAppStateToCloud('cash_flow', listToSave, Boolean(options && options.immediate), tracked && tracked.deletedIds);
+        }
     } catch (e) {
         console.error('Error saving cash flow storage:', e);
     }
@@ -11440,16 +12107,19 @@ function getExamOverrides() {
                 dateStr: "2026-10-24"
             }
         };
-        saveExamOverrides(defaultOverrides);
+        saveExamOverrides(defaultOverrides, { syncToCloud: false });
         return defaultOverrides;
     } catch(e) {
         return {};
     }
 }
 
-function saveExamOverrides(overrides) {
+function saveExamOverrides(overrides, options = {}) {
     try {
         localStorage.setItem('mdsj_exam_overrides', JSON.stringify(overrides));
+        if (!window._isHydratingCloudState && !window._isInitializingLocalSeed && (!options || options.syncToCloud !== false) && typeof pushAppStateToCloud === 'function') {
+            pushAppStateToCloud('exam_overrides', overrides, Boolean(options && options.immediate));
+        }
     } catch(e) {
         console.error('Error saving exam clearance overrides:', e);
     }
@@ -12771,7 +13441,7 @@ function getPayrollEmployees() {
 
     if (!list || list.length === 0) {
         list = JSON.parse(JSON.stringify(DEFAULT_FACULTY_MEMBERS));
-        savePayrollEmployees(list);
+        savePayrollEmployees(list, { syncToCloud: false });
         return list;
     }
 
@@ -12854,14 +13524,22 @@ function getPayrollEmployees() {
     });
 
     if (needsSave) {
-        savePayrollEmployees(list);
+        savePayrollEmployees(list, { syncToCloud: false });
     }
     return list;
 }
 
-function savePayrollEmployees(list) {
+function savePayrollEmployees(list, options = {}) {
+    let tracked = null;
+    const isUserEdit = !window._isHydratingCloudState && !window._isInitializingLocalSeed && (!options || options.syncToCloud !== false);
+    const listToSave = (isUserEdit && typeof prepareTrackedArraySave === 'function')
+        ? ((tracked = prepareTrackedArraySave(PAYROLL_STORAGE_KEY, 'faculty_payroll', list)).list)
+        : list;
     try {
-        localStorage.setItem(PAYROLL_STORAGE_KEY, JSON.stringify(list));
+        localStorage.setItem(PAYROLL_STORAGE_KEY, JSON.stringify(listToSave));
+        if (isUserEdit && typeof pushAppStateToCloud === 'function') {
+            pushAppStateToCloud('faculty_payroll', listToSave, Boolean(options && options.immediate), tracked && tracked.deletedIds);
+        }
     } catch(e) {
         console.error('Error saving payroll roster:', e);
     }
@@ -13662,19 +14340,30 @@ function triggerRefreshWithAnimation(btnOrEvent, callback, successMessage) {
     if (icon) icon.classList.add('fa-spin');
     if (btn) btn.disabled = true;
 
-    try {
-        if (typeof callback === 'function') callback();
-    } catch (err) {
-        console.error('Refresh error:', err);
-    }
+    const runCallback = () => {
+        try {
+            if (typeof callback === 'function') callback();
+        } catch (err) {
+            console.error('Refresh error:', err);
+        }
+    };
 
-    setTimeout(() => {
+    runCallback();
+
+    const pullPromise = (typeof pullAppStateFromCloud === 'function')
+        ? pullAppStateFromCloud({ force: true, silent: true }).then(() => { runCallback(); }).catch(() => {})
+        : Promise.resolve();
+
+    Promise.all([
+        pullPromise,
+        new Promise(resolve => setTimeout(resolve, 450))
+    ]).finally(() => {
         if (icon) icon.classList.remove('fa-spin');
         if (btn) btn.disabled = false;
         if (successMessage && typeof showToast === 'function') {
             showToast(successMessage, 'success');
         }
-    }, 450);
+    });
 }
 
 function triggerCashFlowRefresh(e) {
@@ -15575,7 +16264,16 @@ function triggerTeachersRefresh(event) {
         }
     }
     filterTeachersPage();
-    showToast('Teachers & Faculty Directory refreshed.', 'info');
+    if (typeof pullAppStateFromCloud === 'function') {
+        pullAppStateFromCloud({ force: true, silent: true }).then(() => {
+            filterTeachersPage();
+            showToast('Teachers & Faculty Directory refreshed.', 'info');
+        }).catch(() => {
+            showToast('Teachers & Faculty Directory refreshed.', 'info');
+        });
+    } else {
+        showToast('Teachers & Faculty Directory refreshed.', 'info');
+    }
 }
 
 function printTeachersDirectory() {
@@ -15859,11 +16557,19 @@ function getPayrollArchives() {
     return defaults;
 }
 
-function savePayrollArchives(list) {
+function savePayrollArchives(list, options = {}) {
+    let tracked = null;
+    const isUserEdit = !window._isHydratingCloudState && !window._isInitializingLocalSeed && (!options || options.syncToCloud !== false);
+    const normalized = (isUserEdit && typeof prepareTrackedArraySave === 'function')
+        ? ((tracked = prepareTrackedArraySave(PAYROLL_ARCHIVES_STORAGE_KEY, 'payroll_archives', list || [])).list)
+        : (list || []);
     try {
-        localStorage.setItem(PAYROLL_ARCHIVES_STORAGE_KEY, JSON.stringify(list || []));
+        localStorage.setItem(PAYROLL_ARCHIVES_STORAGE_KEY, JSON.stringify(normalized));
         localStorage.setItem('mdsj_payroll_archives_initialized', 'true');
         updatePayrollArchivesBadge();
+        if (isUserEdit && typeof pushAppStateToCloud === 'function') {
+            pushAppStateToCloud('payroll_archives', normalized, Boolean(options && options.immediate), tracked && tracked.deletedIds);
+        }
     } catch (e) {
         console.error('Error saving payroll archives:', e);
         showToast('Storage quota exceeded or error saving archive.', 'error');
