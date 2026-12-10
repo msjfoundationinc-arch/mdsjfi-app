@@ -893,30 +893,27 @@ function persistStudentPhoto(student, dataUrl) {
                     timestamp: Date.now()
                 })
             })
-            .then(res => {
-                if (!res.ok) console.warn('[StudentPhoto] Remote persist status:', res.status);
-                return res.json().catch(() => null);
-            })
-            .then(data => {
+            .then(async res => {
+                const data = await res.json().catch(() => null);
+                if (!res.ok || (data && data.ok === false)) {
+                    const errMsg = (data && data.error) || `HTTP ${res.status}`;
+                    console.error('[StudentPhoto] Remote persist failed:', errMsg);
+                    if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', errMsg);
+                    if (typeof showToast === 'function') showToast(`Photo cloud sync failed: ${errMsg}`, 'warning');
+                    return;
+                }
                 if (data && (data.success || data.ok)) {
-                    console.log('[StudentPhoto] Successfully persisted to server for cross-device access:', student.id || student.lrn, data.blobUrl || data.url);
-                    if (data.blobUrl && isValidPhotoString(data.blobUrl)) {
-                        student.blobPhoto = data.blobUrl;
-                        try {
-                            const storedPhotos = JSON.parse(localStorage.getItem('mdsj_student_photos') || '{}');
-                            for (const k of lookupKeys) {
-                                if (!storedPhotos[k] || !storedPhotos[k].startsWith('data:image')) {
-                                    storedPhotos[k] = data.blobUrl;
-                                }
-                            }
-                            localStorage.setItem('mdsj_student_photos', JSON.stringify(storedPhotos));
-                        } catch(e) {}
-                        saveStudents();
+                    console.log('[StudentPhoto] Successfully persisted to server for cross-device access:', student.id || student.lrn, data.url);
+                    if (typeof updateCloudSyncIndicator === 'function' && data.persistedToCloud) updateCloudSyncIndicator('synced', 'Photo synced');
+                    const remoteRef = data.blobUrl || data.url;
+                    if (remoteRef && (remoteRef.startsWith('http') || remoteRef.startsWith('/api/'))) {
+                        student.blobPhoto = remoteRef;
                     }
                 }
             })
             .catch(err => {
                 console.error('[StudentPhoto] Remote persist network error:', err);
+                if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', err.message);
             });
         }
     } catch(e) {
@@ -1276,10 +1273,18 @@ function persistStudentDoc(student, docType, docObj) {
                     timestamp: Date.now()
                 })
             })
-            .then(res => res.json().catch(() => null))
-            .then(data => {
+            .then(async res => {
+                const data = await res.json().catch(() => null);
+                if (!res.ok || (data && data.ok === false)) {
+                    const errMsg = (data && data.error) || `HTTP ${res.status}`;
+                    console.error(`[StudentDoc] Remote persist failed (${cleanType}):`, errMsg);
+                    if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', errMsg);
+                    if (typeof showToast === 'function') showToast(`Document cloud sync failed: ${errMsg}`, 'warning');
+                    return;
+                }
                 if (data && (data.success || data.ok)) {
                     console.log(`[StudentDoc] Persisted ${cleanType} to server for student ${student.id || student.lrn}:`, data.blobUrl || data.url);
+                    if (typeof updateCloudSyncIndicator === 'function' && data.persistedToCloud) updateCloudSyncIndicator('synced', 'Document synced');
                     if (docObj) {
                         const finalUrl = data.blobUrl || data.url;
                         if (finalUrl) {
@@ -1296,13 +1301,14 @@ function persistStudentDoc(student, docType, docObj) {
                                 }
                                 localStorage.setItem('mdsj_student_files', JSON.stringify(parsedF));
                             } catch(e) {}
-                            saveStudents();
+                            saveStudents({ syncToCloud: false });
                         }
                     }
                 }
             })
             .catch(err => {
                 console.error(`[StudentDoc] Failed to persist ${cleanType}:`, err);
+                if (typeof updateCloudSyncIndicator === 'function') updateCloudSyncIndicator('error', err.message);
             });
         }
     } catch(e) {
@@ -1975,6 +1981,176 @@ function syncDeletedDocMarkersToCloud() {
 }
 window.syncDeletedDocMarkersToCloud = syncDeletedDocMarkersToCloud;
 
+function updateCloudSyncIndicator(state, detail = '') {
+    try {
+        const pill = document.getElementById('cloudSyncStatusPill');
+        const dot = document.getElementById('cloudSyncStatusDot');
+        const text = document.getElementById('cloudSyncStatusText');
+        if (!pill || !dot || !text) return;
+
+        const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (state === 'syncing') {
+            pill.style.borderColor = '#93c5fd';
+            pill.style.background = '#eff6ff';
+            pill.style.color = '#1d4ed8';
+            dot.style.background = '#3b82f6';
+            text.textContent = 'Syncing...';
+            pill.title = detail || 'Syncing with cloud database...';
+        } else if (state === 'synced') {
+            pill.style.borderColor = '#86efac';
+            pill.style.background = '#f0fdf4';
+            pill.style.color = '#15803d';
+            dot.style.background = '#22c55e';
+            text.textContent = 'Synced';
+            pill.title = `Cloud Sync Active (${detail || 'Upstash Redis'}) — Last synced at ${nowLabel}. Click to sync now.`;
+        } else if (state === 'error') {
+            pill.style.borderColor = '#fca5a5';
+            pill.style.background = '#fef2f2';
+            pill.style.color = '#b91c1c';
+            dot.style.background = '#ef4444';
+            text.textContent = 'Sync Error';
+            pill.title = `Cloud Sync Error: ${detail || 'Check connection or payload size'}. Click to retry.`;
+        } else {
+            pill.style.borderColor = '#fde68a';
+            pill.style.background = '#fffbeb';
+            pill.style.color = '#b45309';
+            dot.style.background = '#f59e0b';
+            text.textContent = 'Cloud Off';
+            pill.title = detail || 'Cloud database not configured on server.';
+        }
+    } catch (e) {}
+}
+window.updateCloudSyncIndicator = updateCloudSyncIndicator;
+
+async function manualCloudSyncNow() {
+    if (typeof pullAppStateFromCloud !== 'function') return;
+    updateCloudSyncIndicator('syncing', 'Manual sync in progress...');
+    const changed = await pullAppStateFromCloud({ force: true });
+    const st = window._mdsjCloudSyncStatus || {};
+    if (st.ok && st.cloudConfigured) {
+        if (typeof showToast === 'function') {
+            showToast(changed ? 'Cloud sync complete: updated with latest data.' : 'Cloud sync complete: already up to date.', 'success');
+        }
+    } else if (!st.cloudConfigured && st.isVercel) {
+        if (typeof showToast === 'function') showToast('Cloud database is not configured on Vercel.', 'warning');
+    }
+}
+window.manualCloudSyncNow = manualCloudSyncNow;
+
+function exportFullSystemBackup() {
+    try {
+        const backup = {
+            exportedAt: new Date().toISOString(),
+            origin: (typeof window !== 'undefined' && window.location) ? window.location.origin : '',
+            version: 1,
+            keys: {}
+        };
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith('mdsj_')) {
+                backup.keys[k] = localStorage.getItem(k);
+            }
+        }
+        const count = Object.keys(backup.keys).length;
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        a.download = `mdsjfi-full-backup-${stamp}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => { try { URL.revokeObjectURL(a.href); } catch (e) {} }, 2000);
+        if (typeof showToast === 'function') {
+            showToast(`Full backup exported (${count} storage keys).`, 'success');
+        }
+    } catch (e) {
+        console.error('[Backup] Export error:', e);
+        if (typeof showToast === 'function') showToast('Failed to export backup: ' + e.message, 'error');
+    }
+}
+window.exportFullSystemBackup = exportFullSystemBackup;
+
+function triggerImportFullSystemBackup() {
+    if (typeof guardAuditorReadOnly === 'function' && guardAuditorReadOnly('restoring a system backup')) return;
+    const input = document.getElementById('fullBackupImportInput');
+    if (input) {
+        input.value = '';
+        input.click();
+    }
+}
+window.triggerImportFullSystemBackup = triggerImportFullSystemBackup;
+
+async function handleFullSystemBackupImport(inputEl) {
+    const file = inputEl && inputEl.files && inputEl.files[0];
+    if (!file) return;
+    try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        const keysMap = parsed && parsed.keys && typeof parsed.keys === 'object' ? parsed.keys : null;
+        if (!keysMap) throw new Error('Invalid backup file format (missing "keys" object).');
+
+        const mdsjKeys = Object.entries(keysMap).filter(([k]) => k && k.startsWith('mdsj_'));
+        if (mdsjKeys.length === 0) throw new Error('Backup file contains no MDSJFI records.');
+
+        if (!confirm(`Restore ${mdsjKeys.length} data entries from "${file.name}" and sync them to the cloud?`)) {
+            return;
+        }
+
+        updateCloudSyncIndicator('syncing', 'Restoring backup & pushing to cloud...');
+        window._isInitializingLocalSeed = true;
+        try {
+            mdsjKeys.forEach(([k, v]) => {
+                if (v !== null && v !== undefined) {
+                    localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));
+                }
+            });
+            if (typeof loadStudents === 'function') loadStudents();
+        } finally {
+            window._isInitializingLocalSeed = false;
+        }
+
+        try { if (typeof populateSchoolYearDropdowns === 'function') populateSchoolYearDropdowns(); } catch (e) {}
+        try { if (typeof refreshAll === 'function') refreshAll(); } catch (e) {}
+
+        // Push all restored collections immediately to Upstash Redis
+        const collectionPairs = [
+            ['students', DB_KEY, true],
+            ['cash_flow', CASH_FLOW_KEY, false],
+            ['faculty_payroll', PAYROLL_STORAGE_KEY, false],
+            ['payroll_archives', PAYROLL_ARCHIVES_STORAGE_KEY, false],
+            ['exam_overrides', 'mdsj_exam_overrides', false],
+            ['activities', ACTIVITIES_KEY, false],
+            ['face_enrollments', 'mdsj_face_enrollments', false],
+            ['face_logs', 'mdsj_face_attendance_logs', false],
+            ['user_passwords', 'mdsj_user_passwords', false],
+            ['custom_school_years', 'mdsj_custom_school_years', false]
+        ];
+        for (const [ck, lsKey, isStudents] of collectionPairs) {
+            try {
+                const raw = localStorage.getItem(lsKey);
+                if (!raw) continue;
+                const val = JSON.parse(raw);
+                const out = isStudents && Array.isArray(val) ? compactStudentsForCloud(val) : val;
+                await pushAppStateToCloud(ck, out, true);
+            } catch (e) {}
+        }
+        try { if (typeof syncDeletedPhotoMarkersToCloud === 'function') syncDeletedPhotoMarkersToCloud(); } catch (e) {}
+        try { if (typeof syncDeletedDocMarkersToCloud === 'function') syncDeletedDocMarkersToCloud(); } catch (e) {}
+
+        if (typeof showToast === 'function') {
+            showToast(`Backup restored (${mdsjKeys.length} keys) and synced to cloud!`, 'success');
+        }
+    } catch (err) {
+        console.error('[Backup] Restore error:', err);
+        updateCloudSyncIndicator('error', err.message);
+        if (typeof showToast === 'function') showToast('Backup restore failed: ' + err.message, 'error');
+    } finally {
+        if (inputEl) inputEl.value = '';
+    }
+}
+window.handleFullSystemBackupImport = handleFullSystemBackupImport;
+
 function pushAppStateToCloud(key, data, immediate = false, deletedIds = null) {
     if (window._isHydratingCloudState || window._isInitializingLocalSeed) return Promise.resolve(null);
     if (typeof fetch !== 'function' || typeof window === 'undefined' || !window.location || !window.location.protocol.startsWith('http')) {
@@ -1985,33 +2161,72 @@ function pushAppStateToCloud(key, data, immediate = false, deletedIds = null) {
     const resolvedDeletedIds = deletedIds || getCloudDeletedIds(key);
 
     const doSend = () => {
+        updateCloudSyncIndicator('syncing', `Saving ${key}...`);
         const origin = getAppOrigin();
         const endpoint = (origin ? origin : '') + '/api/app-state';
         const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-        const payload = {
+        let sendData = data;
+        let payload = {
             key,
-            data,
+            data: sendData,
             deletedIds: resolvedDeletedIds,
             updatedAt: nowTs,
             updatedBy: (u && (u.username || u.displayName)) || 'system'
         };
+        let bodyStr = JSON.stringify(payload);
+
+        // 2nd-pass compaction if students payload approaches Upstash 1MB REST limit
+        if (key === 'students' && bodyStr.length > 780000 && Array.isArray(sendData)) {
+            sendData = sendData.map(s => {
+                if (!s || typeof s !== 'object') return s;
+                const copy = { ...s };
+                if (copy.photo && typeof copy.photo === 'string' && copy.photo.startsWith('data:') && copy.photo.length > 500) {
+                    copy.photo = (copy.blobPhoto && !copy.blobPhoto.startsWith('data:')) ? copy.blobPhoto : '';
+                }
+                ['birthCertDoc', 'torDoc', 'studentCardDoc', 'escAnnexDDoc', 'escAnnexFDoc'].forEach(df => {
+                    if (copy[df] && typeof copy[df] === 'object' && copy[df].data && typeof copy[df].data === 'string' && copy[df].data.startsWith('data:') && copy[df].data.length > 500) {
+                        copy[df] = { ...copy[df], data: (copy[df].url && !copy[df].url.startsWith('data:')) ? copy[df].url : '' };
+                    }
+                });
+                if (copy.signature && typeof copy.signature === 'string' && copy.signature.startsWith('data:') && copy.signature.length > 4000) {
+                    copy.signature = copy.signatureUrl || '';
+                }
+                return copy;
+            });
+            payload = { ...payload, data: sendData };
+            bodyStr = JSON.stringify(payload);
+        }
+
+        if (bodyStr.length > 950000) {
+            const msg = `'${key}' payload (${Math.round(bodyStr.length / 1024)} KB) exceeds cloud sync limit (950 KB).`;
+            console.error('[CloudSync]', msg);
+            updateCloudSyncIndicator('error', msg);
+            if (typeof showToast === 'function') showToast('Cloud Sync Warning: ' + msg, 'warning');
+            return Promise.resolve(null);
+        }
+
         return fetch(endpoint, {
             method: 'POST',
             cache: 'no-store',
-            keepalive: true,
+            // Note: Chrome/Edge reject fetch keepalive:true for payloads > 64KB
+            keepalive: bodyStr.length < 60000,
             headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache' },
-            body: JSON.stringify(payload)
+            body: bodyStr
         })
         .then(async res => {
             const resJson = await res.json().catch(() => null);
             if (!res.ok || (resJson && resJson.ok === false)) {
-                console.error(`[CloudSync] Failed saving '${key}' to server (HTTP ${res.status}):`, resJson && resJson.error);
-                window._mdsjCloudSyncStatus = { ok: false, error: (resJson && resJson.error) || `HTTP ${res.status}` };
+                const errMsg = (resJson && (resJson.error || resJson.redisError)) || `HTTP ${res.status}`;
+                console.error(`[CloudSync] Failed saving '${key}' to server:`, errMsg);
+                window._mdsjCloudSyncStatus = { ok: false, error: errMsg };
+                updateCloudSyncIndicator('error', errMsg);
+                if (typeof showToast === 'function') showToast(`Cloud sync error (${key}): ${errMsg}`, 'warning');
                 return null;
             }
             if (resJson) {
+                const okCloud = Boolean(resJson.cloudConfigured || !resJson.isVercel);
                 window._mdsjCloudSyncStatus = {
-                    ok: Boolean(resJson.cloudConfigured || !resJson.isVercel),
+                    ok: okCloud,
                     cloudConfigured: resJson.cloudConfigured,
                     persistedToCloud: resJson.persistedToCloud,
                     storage: resJson.storage,
@@ -2020,10 +2235,15 @@ function pushAppStateToCloud(key, data, immediate = false, deletedIds = null) {
                 };
                 if (resJson.blobError) {
                     console.warn(`[CloudSync] Cloud storage notice for '${key}':`, resJson.blobError);
+                    updateCloudSyncIndicator('error', resJson.blobError);
+                } else if (okCloud) {
+                    updateCloudSyncIndicator('synced', resJson.storage === 'upstash-redis' ? 'Upstash Redis' : resJson.storage);
+                } else {
+                    updateCloudSyncIndicator('unconfigured', 'Cloud database not configured');
                 }
                 if (resJson.isVercel && !resJson.cloudConfigured && !_warnedUnconfiguredCloud) {
                     _warnedUnconfiguredCloud = true;
-                    console.warn('[CloudSync] BLOB_READ_WRITE_TOKEN is not configured on Vercel; edits are kept locally in this browser until Vercel Blob is connected in Vercel Storage.');
+                    console.warn('[CloudSync] Cloud Redis env vars are not configured on Vercel; edits are kept locally in this browser.');
                 }
             }
             return resJson;
@@ -2031,6 +2251,7 @@ function pushAppStateToCloud(key, data, immediate = false, deletedIds = null) {
         .catch(err => {
             console.error(`[CloudSync] Network error pushing '${key}':`, err);
             window._mdsjCloudSyncStatus = { ok: false, error: err.message };
+            updateCloudSyncIndicator('error', err.message);
             return null;
         });
     };
@@ -2068,10 +2289,14 @@ async function pullAppStateFromCloud(options = {}) {
     .then(async res => {
         if (!res.ok) {
             console.error('[CloudSync] Failed loading cloud state (HTTP ' + res.status + ')');
+            updateCloudSyncIndicator('error', 'HTTP ' + res.status);
             return false;
         }
         const payload = await res.json().catch(() => null);
-        if (!payload || !payload.ok || !payload.collections) return false;
+        if (!payload || !payload.ok || !payload.collections) {
+            updateCloudSyncIndicator('error', 'Invalid server response');
+            return false;
+        }
 
         _lastCloudPullAt = Date.now();
         const canTrustServerState = Boolean(payload.cloudConfigured) || payload.isVercel === false;
@@ -2084,15 +2309,17 @@ async function pullAppStateFromCloud(options = {}) {
         };
 
         if (!canTrustServerState) {
+            updateCloudSyncIndicator('unconfigured', 'Cloud database not configured on Vercel');
             if (!_warnedUnconfiguredCloud) {
                 _warnedUnconfiguredCloud = true;
-                console.warn('[CloudSync] Cross-PC sync inactive: BLOB_READ_WRITE_TOKEN is not configured in Vercel Storage. Local browser data is preserved.');
+                console.warn('[CloudSync] Cross-PC sync inactive: Upstash Redis environment variables are not configured on Vercel.');
                 if ((typeof isAdmin === 'function' && isAdmin() || typeof isRegistrar === 'function' && isRegistrar()) && typeof showToast === 'function') {
-                    showToast('Cloud Sync Setup Needed: Connect Vercel Blob (BLOB_READ_WRITE_TOKEN) in Vercel Dashboard -> Storage so edits appear on other computers.', 'warning');
+                    showToast('Cloud Sync Inactive: Configure Upstash Redis (KV_REST_API_URL & KV_REST_API_TOKEN) in Vercel Storage.', 'warning');
                 }
             }
             return false;
         }
+        updateCloudSyncIndicator('synced', payload.storage === 'upstash-redis' ? 'Upstash Redis' : payload.storage);
 
         const collections = payload.collections || {};
         const localTs = getCloudTimestamps();

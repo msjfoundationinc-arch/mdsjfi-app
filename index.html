@@ -42,9 +42,9 @@
     <link rel="icon" type="image/png" sizes="48x48" href="favicon-48x48.png?v=20261121_10">
     <link rel="shortcut icon" href="favicon.ico?v=20261121_10">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261121_10">
-    <link rel="manifest" href="manifest.json?v=20261208_02">
+    <link rel="manifest" href="manifest.json?v=20261210_01">
     <meta name="theme-color" content="#0b2545">
-    <link rel="stylesheet" href="styles.css?v=20261208_02">
+    <link rel="stylesheet" href="styles.css?v=20261210_01">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -105,12 +105,12 @@
     })();
     </script>
     <!-- Philippine Geographic Dataset & Official Imported Student Matrix -->
-    <script src="ph-geo-data.js?v=20261208_02"></script>
-    <script src="imported-students-data.js?v=20261208_02"></script>
+    <script src="ph-geo-data.js?v=20261210_01"></script>
+    <script src="imported-students-data.js?v=20261210_01"></script>
     <!-- Offline Pure JS QR Code Engine -->
-    <script src="qrcode.js?v=20261208_02"></script>
+    <script src="qrcode.js?v=20261210_01"></script>
     <!-- Cash Flow Official Data Journal -->
-    <script src="cashflow_data.js?v=20261208_02"></script>
+    <script src="cashflow_data.js?v=20261210_01"></script>
     <script>
     // ---- FORCE-SEED: Always ensure latest official data is in localStorage ----
     try {
@@ -2215,6 +2215,12 @@
                 </div>
             </div>
             <div class="top-utility-right">
+                <!-- Cloud Sync Status Pill -->
+                <button type="button" id="cloudSyncStatusPill" onclick="manualCloudSyncNow()" title="Cloud Sync Status (Click to sync now)" style="display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; font-size:0.75rem; font-weight:600; cursor:pointer; transition:all 0.2s ease; white-space:nowrap;">
+                    <span id="cloudSyncStatusDot" style="width:8px; height:8px; border-radius:50%; background:#94a3b8; display:inline-block;"></span>
+                    <span id="cloudSyncStatusText">Syncing...</span>
+                </button>
+
                 <!-- Global Live Clock Badge -->
                 <div class="current-datetime-badge" id="dashboardLiveClock">
                     <div class="live-date">
@@ -2299,6 +2305,21 @@
                                     <span class="theme-slider"></span>
                                 </label>
                             </div>
+                            <button type="button" class="up-dropdown-item" onclick="exportFullSystemBackup(); closeUserProfileDropdown();" title="Download full JSON backup of all local records, photos, and settings">
+                                <div class="up-item-left">
+                                    <div class="up-item-icon"><i class="fas fa-download" style="color:#0284c7;"></i></div>
+                                    <div class="up-item-label">Export Full Backup (.json)</div>
+                                </div>
+                                <i class="fas fa-chevron-right" style="font-size:0.7rem; color:#94a3b8;"></i>
+                            </button>
+                            <button type="button" class="up-dropdown-item" onclick="triggerImportFullSystemBackup(); closeUserProfileDropdown();" title="Restore records from a saved JSON backup and sync to cloud">
+                                <div class="up-item-left">
+                                    <div class="up-item-icon"><i class="fas fa-upload" style="color:#059669;"></i></div>
+                                    <div class="up-item-label">Import / Restore Backup</div>
+                                </div>
+                                <i class="fas fa-chevron-right" style="font-size:0.7rem; color:#94a3b8;"></i>
+                            </button>
+                            <input type="file" id="fullBackupImportInput" accept=".json,application/json" style="display:none;" onchange="handleFullSystemBackupImport(this)">
                         </div>
 
                         <div class="up-dropdown-divider"></div>
@@ -9328,14 +9349,14 @@
 
 
     <!-- Local Chart.js & SheetJS for 100% Offline Capability -->
-    <script src="chart.umd.min.js?v=20261208_02"></script>
-    <script src="xlsx.full.min.js?v=20261208_02"></script>
+    <script src="chart.umd.min.js?v=20261210_01"></script>
+    <script src="xlsx.full.min.js?v=20261210_01"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <!-- Webcam Facial Recognition & Biometric Attendance Engine -->
-    <script src="face-recognition.js?v=20261208_02"></script>
-    <script src="face-recognition-test.js?v=20261208_02"></script>
+    <script src="face-recognition.js?v=20261210_01"></script>
+    <script src="face-recognition-test.js?v=20261210_01"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261208_02"></script>
+    <script src="app.js?v=20261210_01"></script>
 </body>
 </html>
 

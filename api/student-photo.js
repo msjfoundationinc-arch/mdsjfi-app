@@ -1,61 +1,24 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const {
+  getUpstashConfig,
+  upstashCommand,
+  setNoCacheHeaders,
+  wrapResponse,
+  parseJsonBody
+} = require('./_upstash');
 
-// In-memory photo cache
+const MAX_PHOTO_BYTES = 750 * 1024; // ~750 KB cap to stay safely under Upstash 1MB REST limit
 const memoryPhotoStore = new Map();
-
-// Dynamic @vercel/blob loader
-let blobPut = null;
-let blobList = null;
-let blobDel = null;
-let blobLoaded = false;
-
-function getBlobToken() {
-  if (process.env.BLOB_READ_WRITE_TOKEN) return process.env.BLOB_READ_WRITE_TOKEN.trim();
-  if (process.env.VERCEL_BLOB_READ_WRITE_TOKEN) return process.env.VERCEL_BLOB_READ_WRITE_TOKEN.trim();
-  if (process.env.STORAGE_BLOB_READ_WRITE_TOKEN) return process.env.STORAGE_BLOB_READ_WRITE_TOKEN.trim();
-  for (const [k, v] of Object.entries(process.env)) {
-    if (k.toUpperCase().includes('BLOB') && k.toUpperCase().includes('TOKEN') && typeof v === 'string' && v.trim()) {
-      return v.trim();
-    }
-  }
-  return undefined;
-}
-
-async function getBlobHelpers() {
-  if (blobLoaded && blobPut) return { put: blobPut, list: blobList, del: blobDel };
-  try {
-    const mod = await import('@vercel/blob');
-    blobPut = mod.put || (mod.default && mod.default.put);
-    blobList = mod.list || (mod.default && mod.default.list);
-    blobDel = mod.del || (mod.default && mod.default.del);
-    if (blobPut) blobLoaded = true;
-  } catch (e) {
-    try {
-      const mod = require('@vercel/blob');
-      blobPut = mod.put;
-      blobList = mod.list;
-      blobDel = mod.del;
-      if (blobPut) blobLoaded = true;
-    } catch (e2) {
-      console.warn('[StudentPhoto] @vercel/blob not available, using disk/memory fallback:', e2.message);
-    }
-  }
-  return { put: blobPut, list: blobList, del: blobDel };
-}
 
 function getStoragePaths() {
   const list = [];
-  try {
-    list.push(path.resolve(__dirname, '..', 'data', 'student-photos.json'));
-  } catch (e) {}
-  try {
-    list.push(path.resolve(process.cwd(), 'data', 'student-photos.json'));
-  } catch (e) {}
-  try {
-    list.push(path.join(os.tmpdir(), 'mdsj_student_photos.json'));
-  } catch (e) {}
+  if (!process.env.VERCEL) {
+    try { list.push(path.resolve(__dirname, '..', 'data', 'student-photos.json')); } catch (e) {}
+    try { list.push(path.resolve(process.cwd(), 'data', 'student-photos.json')); } catch (e) {}
+  }
+  try { list.push(path.join(os.tmpdir(), 'mdsj_student_photos.json')); } catch (e) {}
   return Array.from(new Set(list));
 }
 
@@ -68,13 +31,9 @@ function loadPhotosFromDisk() {
         const parsed = JSON.parse(raw || '{}');
         if (parsed && typeof parsed === 'object') {
           for (const [k, v] of Object.entries(parsed)) {
-            if (k && v && typeof v === 'string') {
-              const cleanKey = String(k).trim();
-              memoryPhotoStore.set(cleanKey, v);
-              memoryPhotoStore.set(cleanKey.toLowerCase(), v);
-              const stripped = cleanKey.replace(/^STU-/i, '');
-              memoryPhotoStore.set(stripped, v);
-              memoryPhotoStore.set(stripped.toLowerCase(), v);
+            if (typeof v === 'string' && v.length > 10) {
+              memoryPhotoStore.set(k, v);
+              memoryPhotoStore.set(k.toLowerCase(), v);
             }
           }
         }
@@ -83,32 +42,18 @@ function loadPhotosFromDisk() {
   }
 }
 
-// Initial load
 loadPhotosFromDisk();
 
 function savePhotosToDisk(keys, dataUrl) {
   loadPhotosFromDisk();
   for (const k of keys) {
-    const cleanK = String(k).trim();
+    if (!k) continue;
     if (dataUrl) {
-      memoryPhotoStore.set(cleanK, dataUrl);
-      memoryPhotoStore.set(cleanK.toLowerCase(), dataUrl);
+      memoryPhotoStore.set(k, dataUrl);
+      memoryPhotoStore.set(k.toLowerCase(), dataUrl);
     } else {
-      memoryPhotoStore.delete(cleanK);
-      memoryPhotoStore.delete(cleanK.toLowerCase());
-    }
-  }
-
-  // If deleting, purge across all memory keys that match any lookup alias
-  if (!dataUrl) {
-    for (const storeKey of Array.from(memoryPhotoStore.keys())) {
-      const cleanStoreKey = storeKey.replace(/^STU-/i, '').toLowerCase();
-      for (const k of keys) {
-        const cleanK = String(k).trim().replace(/^STU-/i, '').toLowerCase();
-        if (cleanStoreKey === cleanK) {
-          memoryPhotoStore.delete(storeKey);
-        }
-      }
+      memoryPhotoStore.delete(k);
+      memoryPhotoStore.delete(k.toLowerCase());
     }
   }
 
@@ -123,40 +68,28 @@ function savePhotosToDisk(keys, dataUrl) {
           currentDisk = JSON.parse(fs.readFileSync(p, 'utf8') || '{}');
         }
       } catch (e) {}
-      for (const k of keys) {
-        const cleanK = String(k).trim();
-        if (dataUrl) {
-          currentDisk[cleanK] = dataUrl;
-        } else {
-          delete currentDisk[cleanK];
-          delete currentDisk[cleanK.toLowerCase()];
-          delete currentDisk['STU-' + cleanK.replace(/^STU-/i, '')];
-        }
-      }
 
-      // If deleting, purge across all disk keys that match any lookup alias
+      for (const k of keys) {
+        if (!k) continue;
+        if (dataUrl) currentDisk[k] = dataUrl;
+        else delete currentDisk[k];
+      }
       if (!dataUrl) {
         for (const diskKey of Object.keys(currentDisk)) {
           const cleanDiskKey = diskKey.replace(/^STU-/i, '').toLowerCase();
           for (const k of keys) {
             const cleanK = String(k).trim().replace(/^STU-/i, '').toLowerCase();
-            if (cleanDiskKey === cleanK) {
-              delete currentDisk[diskKey];
-            }
+            if (cleanDiskKey === cleanK) delete currentDisk[diskKey];
           }
         }
       }
-
       fs.writeFileSync(p, JSON.stringify(currentDisk), 'utf8');
     } catch (e) {}
   }
 }
 
 function normalizeKey(id) {
-  return String(id || '')
-    .trim()
-    .toUpperCase()
-    .replace(/^STU-/, '');
+  return String(id || '').trim().toUpperCase().replace(/^STU-/, '');
 }
 
 function getLookupKeys(id, lrn, studentNumber) {
@@ -181,30 +114,8 @@ function getLookupKeys(id, lrn, studentNumber) {
   return Array.from(set);
 }
 
-function wrapResponse(res) {
-  if (!res.status) {
-    res.status = function(code) { this.statusCode = code; return this; };
-  }
-  if (!res.json) {
-    res.json = function(data) {
-      this.setHeader('Content-Type', 'application/json');
-      this.end(JSON.stringify(data));
-      return this;
-    };
-  }
-  if (!res.send) {
-    res.send = function(data) {
-      return this.end(data);
-    };
-  }
-  if (!res.redirect) {
-    res.redirect = function(status, targetUrl) {
-      if (typeof status === 'string') { targetUrl = status; status = 302; }
-      this.writeHead(status || 302, { Location: targetUrl });
-      this.end();
-      return this;
-    };
-  }
+function redisPhotoKey(cleanKey) {
+  return `mdsjfi:photo:${normalizeKey(cleanKey)}`;
 }
 
 module.exports = async function handler(req, res) {
@@ -213,9 +124,7 @@ module.exports = async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, Cache-Control, Pragma');
-  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
+  setNoCacheHeaders(res);
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
@@ -229,229 +138,188 @@ module.exports = async function handler(req, res) {
   }
   req.query = req.query || {};
 
+  const upstash = getUpstashConfig();
+  const isVercel = Boolean(process.env.VERCEL);
+
   // 1. SERVE PHOTO
   if (req.method === 'GET') {
     const rawId = req.query.id || req.query.studentId || req.query.student || req.query.lrn;
     const key = normalizeKey(rawId);
-    if (!key) return res.status(400).json({ error: 'Missing id' });
+    if (!key) return res.status(400).json({ ok: false, error: 'Missing id' });
 
     const lookupKeys = getLookupKeys(rawId, req.query.lrn, req.query.studentNumber);
-    const { list } = await getBlobHelpers();
 
     try {
-      // Tier 1: Try Vercel Blob if available
-      const token = getBlobToken();
-      if (list) {
-        try {
-          const prefixes = new Set();
-          for (const testKey of [key, ...lookupKeys]) {
-            const sk = normalizeKey(testKey);
-            prefixes.add(`student-photos/${sk}.`);
-            prefixes.add(`student-photos/STU-${sk}.`);
-            prefixes.add(`student-photos/${testKey}.`);
-            prefixes.add(`student-photos/${sk}-`);
-            prefixes.add(`student-photos/STU-${sk}-`);
-            prefixes.add(`student-photos/${testKey}-`);
-            prefixes.add(`student-photos/${sk}`);
-            prefixes.add(`student-photos/STU-${sk}`);
-            prefixes.add(`student-photos/${testKey}`);
-          }
-          for (const pfx of prefixes) {
-            const listOpts = { prefix: pfx };
-            if (token) listOpts.token = token;
-            const { blobs } = await list(listOpts);
-            if (blobs && blobs.length > 0) {
-              blobs.sort((a, b) => new Date(b.uploadedAt).getTime() - new Date(a.uploadedAt).getTime());
-              const latestBlob = blobs[0];
-              const cacheBustUrl = latestBlob.url.includes('?') 
-                ? `${latestBlob.url}&v=${Date.now()}` 
-                : `${latestBlob.url}?v=${Date.now()}`;
-
-              res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
-              res.setHeader('Pragma', 'no-cache');
-              res.setHeader('Expires', '0');
-
+      // Tier 1: Upstash Redis when configured
+      if (upstash.configured) {
+        const candidateKeys = Array.from(new Set([redisPhotoKey(key), ...lookupKeys.map(redisPhotoKey)]));
+        for (const rk of candidateKeys) {
+          const rawVal = await upstashCommand(upstash.url, upstash.token, ['GET', rk]).catch(() => null);
+          if (rawVal) {
+            const parsed = typeof rawVal === 'string' ? JSON.parse(rawVal) : rawVal;
+            const dataUrl = parsed && (parsed.dataUrl || parsed.photo);
+            if (dataUrl && typeof dataUrl === 'string' && dataUrl.length > 10) {
               if (req.query.img === '1' || req.query.raw === '1') {
-                return res.redirect(302, cacheBustUrl);
+                if (dataUrl.startsWith('http://') || dataUrl.startsWith('https://')) {
+                  return res.redirect(302, dataUrl);
+                }
+                const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+                const contentType = match ? match[1] : (parsed.contentType || 'image/jpeg');
+                const base64Data = match ? match[2] : dataUrl.replace(/^data:[^;]+;base64,/, '');
+                res.setHeader('Content-Type', contentType);
+                return res.send(Buffer.from(base64Data, 'base64'));
               }
 
+              const updatedAt = Number(parsed.updatedAt) || Date.now();
               return res.status(200).json({
                 ok: true,
                 success: true,
+                cloudConfigured: true,
+                storage: 'upstash-redis',
                 id: key,
-                photo: latestBlob.url,
-                url: latestBlob.url,
-                isBlob: true,
-                uploadedAt: latestBlob.uploadedAt
+                photo: dataUrl,
+                url: `/api/student-photo?id=${encodeURIComponent(rawId)}&img=1&v=${updatedAt}`,
+                isRedis: true,
+                uploadedAt: new Date(updatedAt).toISOString()
               });
             }
           }
-        } catch (blobErr) {
-          console.warn('[StudentPhoto] Vercel Blob read warning:', blobErr.message);
         }
       }
 
-      // Tier 2: Check disk / memory store
-      loadPhotosFromDisk();
-      for (const testKey of lookupKeys) {
-        const storedPhoto = memoryPhotoStore.get(testKey) || memoryPhotoStore.get(testKey.toLowerCase());
-        if (storedPhoto && typeof storedPhoto === 'string' && storedPhoto.length > 20) {
-          res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
-          res.setHeader('Pragma', 'no-cache');
-          res.setHeader('Expires', '0');
-          if (req.query.img === '1' || req.query.raw === '1') {
-            const match = storedPhoto.match(/^data:(image\/\w+);base64,(.+)$/);
-            const contentType = match ? match[1] : 'image/jpeg';
-            const base64Data = match ? match[2] : storedPhoto;
-            const buf = Buffer.from(base64Data, 'base64');
-            res.setHeader('Content-Type', contentType);
-            return res.send(buf);
+      // Tier 2: Disk/Memory fallback (for local non-Vercel dev or pre-migration disk entries)
+      if (!isVercel) {
+        loadPhotosFromDisk();
+        for (const testKey of lookupKeys) {
+          const storedPhoto = memoryPhotoStore.get(testKey) || memoryPhotoStore.get(testKey.toLowerCase());
+          if (storedPhoto) {
+            if (req.query.img === '1' || req.query.raw === '1') {
+              if (storedPhoto.startsWith('http://') || storedPhoto.startsWith('https://')) {
+                return res.redirect(302, storedPhoto);
+              }
+              const match = storedPhoto.match(/^data:(image\/\w+);base64,(.+)$/);
+              const contentType = match ? match[1] : 'image/jpeg';
+              const base64Data = match ? match[2] : storedPhoto.replace(/^data:[^;]+;base64,/, '');
+              res.setHeader('Content-Type', contentType);
+              return res.send(Buffer.from(base64Data, 'base64'));
+            }
+            return res.status(200).json({
+              ok: true,
+              success: true,
+              cloudConfigured: upstash.configured,
+              storage: 'local-disk',
+              id: key,
+              photo: storedPhoto,
+              url: `/api/student-photo?id=${encodeURIComponent(rawId)}&img=1&v=${Date.now()}`
+            });
           }
-          return res.status(200).json({ ok: true, success: true, id: key, photo: storedPhoto, url: `/api/student-photo?id=${encodeURIComponent(rawId)}&img=1&v=${Date.now()}` });
         }
       }
 
-      return res.status(404).json({ error: 'Photo not found' });
+      return res.status(404).json({ ok: false, error: 'Photo not found', cloudConfigured: upstash.configured });
     } catch (err) {
       console.error('[StudentPhoto] GET error:', err);
-      return res.status(500).json({ error: err.message });
+      return res.status(500).json({ ok: false, error: err.message });
     }
   }
 
   // 2. UPLOAD PHOTO
   if (req.method === 'POST') {
-    if (!req.body) {
-      try {
-        let rawBody = '';
-        await new Promise((resolve) => {
-          req.on('data', chunk => rawBody += chunk);
-          req.on('end', resolve);
-        });
-        req.body = JSON.parse(rawBody || '{}');
-      } catch (e) {
-        req.body = {};
-      }
-    }
-
+    req.body = await parseJsonBody(req);
     const { id, photo, dataUrl, lrn, studentNumber } = req.body || {};
     const rawId = id || lrn || studentNumber;
     const key = normalizeKey(rawId);
     const rawData = photo || dataUrl;
 
-    if (!key || !rawData) {
-      return res.status(400).json({ error: 'Missing id or photo data' });
+    if (!key || !rawData || typeof rawData !== 'string') {
+      return res.status(400).json({ ok: false, error: 'Missing id or photo data' });
+    }
+
+    const byteSize = Buffer.byteLength(rawData, 'utf8');
+    if (byteSize > MAX_PHOTO_BYTES) {
+      return res.status(413).json({
+        ok: false,
+        error: `Photo is too large for cloud sync (${Math.round(byteSize / 1024)} KB, max ${Math.round(MAX_PHOTO_BYTES / 1024)} KB). Please use a smaller or compressed image.`
+      });
     }
 
     const lookupKeys = getLookupKeys(rawId, lrn, studentNumber);
-    let blobUrl = null;
-    let blobError = null;
+    const nowTs = Date.now();
+    const match = rawData.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,/);
+    const contentType = match ? match[1] : 'image/jpeg';
+    const record = {
+      dataUrl: rawData,
+      contentType,
+      updatedAt: nowTs,
+      byteSize
+    };
 
-    if (rawData.startsWith('http://') || rawData.startsWith('https://')) {
-      blobUrl = rawData;
-    } else {
-      const { put } = await getBlobHelpers();
+    if (!isVercel) {
+      savePhotosToDisk(lookupKeys, rawData);
+    }
 
-      // Tier 1: Try Vercel Blob
-      if (put) {
-        try {
-          const match = rawData.match(/^data:(image\/\w+);base64,(.+)$/);
-          const contentType = match ? match[1] : 'image/jpeg';
-          const ext = contentType === 'image/png' ? 'png' : 'jpg';
-          const base64Data = match ? match[2] : rawData.replace(/^data:[^;]+;base64,/, '');
-          const buffer = Buffer.from(base64Data, 'base64');
-
-          const token = getBlobToken();
-
-          // Pre-delete previous blobs for this student to keep storage clean and avoid stale entries
-          const { list, del } = await getBlobHelpers();
-          if (del && list) {
-            try {
-              const listOpts = { prefix: `student-photos/${key}` };
-              if (token) listOpts.token = token;
-              const { blobs: oldBlobs } = await list(listOpts);
-              if (oldBlobs && oldBlobs.length > 0) {
-                const delOpts = token ? { token } : undefined;
-                await del(oldBlobs.map(b => b.url), delOpts).catch(e => console.warn('[StudentPhoto] Pre-delete warning:', e.message));
-              }
-            } catch (e) {}
-          }
-
-          const opts = {
-            access: 'public',
-            contentType,
-            addRandomSuffix: true,
-          };
-          if (token) opts.token = token;
-
-          const blob = await put(`student-photos/${key}.${ext}`, buffer, opts);
-          if (blob && blob.url) {
-            blobUrl = blob.url;
-            console.log(`[StudentPhoto] Successfully uploaded photo to Vercel Blob:`, blobUrl);
-          }
-        } catch (blobErr) {
-          console.error('[StudentPhoto] Vercel Blob put error (falling back to disk):', blobErr.message);
-          blobError = blobErr.message;
+    if (upstash.configured) {
+      try {
+        const primaryRedisKey = redisPhotoKey(key);
+        await upstashCommand(upstash.url, upstash.token, ['SET', primaryRedisKey, JSON.stringify(record)]);
+        if (lrn && normalizeKey(lrn) && normalizeKey(lrn) !== key) {
+          await upstashCommand(upstash.url, upstash.token, ['SET', redisPhotoKey(lrn), JSON.stringify(record)]).catch(() => {});
         }
+        const publicUrl = `/api/student-photo?id=${encodeURIComponent(rawId)}&img=1&v=${nowTs}`;
+        return res.status(200).json({
+          ok: true,
+          success: true,
+          cloudConfigured: true,
+          persistedToCloud: true,
+          storage: 'upstash-redis',
+          url: publicUrl,
+          isRedis: true,
+          uploadedAt: new Date(nowTs).toISOString()
+        });
+      } catch (err) {
+        console.error('[StudentPhoto] Upstash Redis SET error:', err.message);
+        return res.status(502).json({
+          ok: false,
+          cloudConfigured: true,
+          persistedToCloud: false,
+          error: `Cloud photo save failed: ${err.message}`
+        });
       }
     }
 
-    // Tier 2: Always persist to disk and memory storage
-    savePhotosToDisk(lookupKeys, rawData);
-
-    const publicUrl = blobUrl || `/api/student-photo?id=${encodeURIComponent(rawId)}&img=1`;
-    return res.status(200).json({ ok: true, success: true, url: publicUrl, blobUrl, isBlob: Boolean(blobUrl), blobError });
+    return res.status(200).json({
+      ok: true,
+      success: true,
+      cloudConfigured: false,
+      persistedToCloud: false,
+      storage: isVercel ? 'ephemeral-unconfigured' : 'local-disk',
+      url: `/api/student-photo?id=${encodeURIComponent(rawId)}&img=1&v=${nowTs}`
+    });
   }
 
   // 3. DELETE PHOTO
   if (req.method === 'DELETE') {
     const rawId = req.query.id || req.query.studentId || req.query.student || req.query.lrn;
     const key = normalizeKey(rawId);
-    if (!key) return res.status(400).json({ error: 'Missing id' });
+    if (!key) return res.status(400).json({ ok: false, error: 'Missing id' });
 
     const lookupKeys = getLookupKeys(rawId, req.query.lrn, req.query.studentNumber);
 
-    // Tier 1: Delete from Vercel Blob
-    const { list, del } = await getBlobHelpers();
-    if (del && list) {
+    if (upstash.configured) {
+      const candidateKeys = Array.from(new Set([redisPhotoKey(key), ...lookupKeys.map(redisPhotoKey)]));
       try {
-        const token = getBlobToken();
-        const prefixes = new Set();
-        for (const testKey of [key, ...lookupKeys]) {
-          const sk = normalizeKey(testKey);
-          prefixes.add(`student-photos/${sk}.`);
-          prefixes.add(`student-photos/STU-${sk}.`);
-          prefixes.add(`student-photos/${testKey}.`);
-          prefixes.add(`student-photos/${sk}`);
-          prefixes.add(`student-photos/STU-${sk}`);
-          prefixes.add(`student-photos/${testKey}`);
-        }
-        const urlsToDelete = new Set();
-        for (const pfx of prefixes) {
-          const listOpts = { prefix: pfx };
-          if (token) listOpts.token = token;
-          const { blobs } = await list(listOpts);
-          if (blobs && blobs.length > 0) {
-            for (const b of blobs) {
-              urlsToDelete.add(b.url);
-            }
-          }
-        }
-        if (urlsToDelete.size > 0) {
-          const urlList = Array.from(urlsToDelete);
-          const delOpts = {};
-          if (token) delOpts.token = token;
-          await del(urlList, delOpts);
-          console.log(`[StudentPhoto] Deleted ${urlList.length} photo blobs from Vercel Blob:`, urlList);
-        }
-      } catch (blobDelErr) {
-        console.error('[StudentPhoto] Vercel Blob del error:', blobDelErr.message);
+        await upstashCommand(upstash.url, upstash.token, ['DEL', ...candidateKeys]);
+      } catch (err) {
+        console.warn('[StudentPhoto] Upstash Redis DEL warning:', err.message);
       }
     }
 
-    // Tier 2: Delete from disk and memory store across all lookup keys
-    savePhotosToDisk(lookupKeys, null);
-    return res.status(200).json({ ok: true, message: 'Deleted' });
+    if (!isVercel) {
+      savePhotosToDisk(lookupKeys, null);
+    }
+
+    return res.status(200).json({ ok: true, deleted: true, cloudConfigured: upstash.configured });
   }
 
-  return res.status(405).json({ error: 'Method not allowed' });
+  return res.status(405).json({ ok: false, error: 'Method not allowed' });
 };
