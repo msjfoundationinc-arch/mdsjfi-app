@@ -699,6 +699,9 @@ window.enforceDeletedPhoto = enforceDeletedPhoto;
 function markPhotoDeleted(s) {
     if (!s) return;
     s.photo = '';
+    delete s.blobPhoto;
+    delete s.photoKey;
+    delete s._photoUpdatedAt;
     s._deletedPhoto = true;
     const lookupKeys = getStudentLookupKeys(s);
 
@@ -756,7 +759,7 @@ function markPhotoDeleted(s) {
                 .catch(err => console.error('[StudentPhoto] Remote delete error:', err));
         }
     } catch(e) {}
-    try { if (typeof syncDeletedPhotoMarkersToCloud === 'function') syncDeletedPhotoMarkersToCloud(); } catch(e) {}
+    try { if (typeof syncDeletedPhotoMarkersToCloud === 'function') syncDeletedPhotoMarkersToCloud(true); } catch(e) {}
 }
 window.markPhotoDeleted = markPhotoDeleted;
 
@@ -8261,7 +8264,20 @@ function removeCurrentPhoto(showFeedback = true) {
     if (spinner) spinner.style.display = 'none';
     if (indicator) indicator.style.display = 'none';
 
-    if (showFeedback) showToast('Student photo removed.', 'info');
+    if (showFeedback) {
+        try {
+            const editId = document.getElementById('editStudentId')?.value;
+            if (editId) {
+                const s = findStudent(editId);
+                if (s) {
+                    markPhotoDeleted(s);
+                    enforceDeletedPhoto(s);
+                    saveStudents({ immediate: true });
+                }
+            }
+        } catch(e) {}
+        showToast('Student photo removed.', 'info');
+    }
 }
 
 function previewCurrentPhoto() {
@@ -9005,8 +9021,13 @@ function initForm() {
                 if (updated.photo) {
                     unmarkPhotoDeleted(updated);
                     persistStudentPhoto(updated, updated.photo);
-                } else if (prev.photo) {
-                    markPhotoDeleted(updated);
+                } else {
+                    delete updated.blobPhoto;
+                    delete updated.photoKey;
+                    delete updated._photoUpdatedAt;
+                    if (prev.photo || prev.blobPhoto || isPhotoDeleted(prev)) {
+                        markPhotoDeleted(updated);
+                    }
                 }
                 enforceDeletedPhoto(updated);
                 if (updated.birthCertDoc) {
@@ -9087,38 +9108,10 @@ function initForm() {
                     });
                 } catch(e) {}
 
-                // Keep editStudentId set to the updated student ID so subsequent updates work continuously
-                const editIdEl = document.getElementById('editStudentId');
-                if (editIdEl) editIdEl.value = updated.id;
-
-                // Stay in the current tab and keep the form in Edit Student Record mode
-                const titleEl = document.getElementById('formTitle');
-                if (titleEl) titleEl.textContent = 'Edit Student Record';
-                const descEl = document.getElementById('formDesc');
-                if (descEl) descEl.textContent = `Editing: ${updated.firstName} ${updated.lastName} (LRN: ${updated.lrn})`;
-                const btnSubmit = document.getElementById('btnSubmitForm');
-                if (btnSubmit) btnSubmit.innerHTML = '<i class="fas fa-save"></i> Update Student Record';
-                const btnCancel = document.getElementById('btnCancelEdit');
-                if (btnCancel) btnCancel.style.display = 'inline-block';
-                const breadcrumbEl = document.getElementById('topUtilityPageTitle');
-                if (breadcrumbEl) breadcrumbEl.textContent = 'Edit Student Record';
-
-                // Ensure page-add-student stays active and visible via CSS class
-                const targetPage = document.getElementById('page-add-student');
-                if (targetPage) {
-                    document.querySelectorAll('.page').forEach(p => {
-                        p.classList.remove('active');
-                        p.style.display = '';
-                    });
-                    targetPage.classList.add('active');
-                }
-                const navItem = document.querySelector('.nav-item[data-page="add-student"]');
-                if (navItem) {
-                    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-                    navItem.classList.add('active');
-                }
-
+                // Reset form state for next use and return to All Students tab
+                try { resetForm(); } catch(e) {}
                 try { refreshAll(); } catch(e) {}
+                navigateTo('students');
                 return false;
             } else if (editId) {
                 showToast('Student record not found for update.', 'error');
