@@ -13145,6 +13145,25 @@ html.direct-profile-view:not(.user-logged-in) #btnEditFromView,
     background: #16a34a;
 }
 
+.offline-status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #64748b;
+    background: #f1f5f9;
+    padding: 2px 8px;
+    border-radius: 999px;
+}
+
+.offline-status-pill-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #94a3b8;
+}
+
 @media (max-width: 1024px) {
     .online-users-layout {
         grid-template-columns: 1fr;

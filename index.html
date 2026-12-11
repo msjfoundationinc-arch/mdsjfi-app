@@ -42,9 +42,9 @@
     <link rel="icon" type="image/png" sizes="48x48" href="favicon-48x48.png?v=20261121_10">
     <link rel="shortcut icon" href="favicon.ico?v=20261121_10">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261121_10">
-    <link rel="manifest" href="manifest.json?v=20261211_06">
+    <link rel="manifest" href="manifest.json?v=20261211_07">
     <meta name="theme-color" content="#0b2545">
-    <link rel="stylesheet" href="styles.css?v=20261211_06">
+    <link rel="stylesheet" href="styles.css?v=20261211_07">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -105,12 +105,12 @@
     })();
     </script>
     <!-- Philippine Geographic Dataset & Official Imported Student Matrix -->
-    <script src="ph-geo-data.js?v=20261211_06"></script>
-    <script src="imported-students-data.js?v=20261211_06"></script>
+    <script src="ph-geo-data.js?v=20261211_07"></script>
+    <script src="imported-students-data.js?v=20261211_07"></script>
     <!-- Offline Pure JS QR Code Engine -->
-    <script src="qrcode.js?v=20261211_06"></script>
+    <script src="qrcode.js?v=20261211_07"></script>
     <!-- Cash Flow Official Data Journal -->
-    <script src="cashflow_data.js?v=20261211_06"></script>
+    <script src="cashflow_data.js?v=20261211_07"></script>
     <script>
     // ---- FORCE-SEED: Always ensure latest official data is in localStorage ----
     try {
@@ -7119,8 +7119,8 @@
                             <span id="onlineUsersCountText">0 Online</span>
                         </span>
                     </div>
-                    <h1 class="page-title">Online Users &amp; Notifications</h1>
-                    <p class="page-desc">View currently active users and send instant in-app and email notifications.</p>
+                    <h1 class="page-title">Online &amp; Offline Users &amp; Notifications</h1>
+                    <p class="page-desc">View active and logged-out accounts, and send instant in-app and email notifications (delivered immediately upon login if offline).</p>
                 </div>
                 <div class="page-actions">
                     <button type="button" class="btn-secondary" id="btnRefreshOnlineUsers" onclick="fetchOnlineUsers({ manual: true })">
@@ -7135,11 +7135,16 @@
                     <div class="online-users-toolbar">
                         <div class="online-users-search-wrap">
                             <i class="fas fa-search"></i>
-                            <input type="text" id="onlineUsersSearchInput" placeholder="Search online users by name, username, email, or role..." oninput="renderOnlineUsersList()">
+                            <input type="text" id="onlineUsersSearchInput" placeholder="Search all users by name, username, email, or role..." oninput="renderOnlineUsersList()">
                         </div>
+                        <select id="onlineUsersStatusFilter" onchange="renderOnlineUsersList()" style="padding:8px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.82rem; font-weight:600; color:#1e293b; background:#fff;">
+                            <option value="all">All Accounts</option>
+                            <option value="online">Online Only</option>
+                            <option value="offline">Offline / Logged Out</option>
+                        </select>
                         <label class="online-select-all-label">
                             <input type="checkbox" id="onlineSelectAllCheckbox" onchange="toggleSelectAllOnlineUsers(this.checked)">
-                            <span>Select All Online Users</span>
+                            <span>Select All Users</span>
                         </label>
                     </div>
                     <div class="table-container" style="margin-top:12px;">
@@ -9503,14 +9508,14 @@
 
 
     <!-- Local Chart.js & SheetJS for 100% Offline Capability -->
-    <script src="chart.umd.min.js?v=20261211_06"></script>
-    <script src="xlsx.full.min.js?v=20261211_06"></script>
+    <script src="chart.umd.min.js?v=20261211_07"></script>
+    <script src="xlsx.full.min.js?v=20261211_07"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <!-- Webcam Facial Recognition & Biometric Attendance Engine -->
-    <script src="face-recognition.js?v=20261211_06"></script>
-    <script src="face-recognition-test.js?v=20261211_06"></script>
+    <script src="face-recognition.js?v=20261211_07"></script>
+    <script src="face-recognition-test.js?v=20261211_07"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261211_06"></script>
+    <script src="app.js?v=20261211_07"></script>
 </body>
 </html>
 

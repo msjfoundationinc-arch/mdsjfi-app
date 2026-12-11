@@ -18994,7 +18994,9 @@ async function fetchMyNotifications(options = {}) {
 
         const incoming = Array.isArray(data.notifications) ? data.notifications : [];
         const newUnreads = incoming.filter(n => !n.isRead && !mdsjKnownUnreadIds.has(n.id));
-        if (mdsjNotificationsInitialized && newUnreads.length > 0 && typeof showToast === 'function' && !options.silent) {
+        if (options.showUnreadToastOnLogin && (data.unreadCount || 0) > 0 && typeof showToast === 'function') {
+            showToast(`You have ${data.unreadCount} unread notification(s). Click the bell icon to view.`, 'info');
+        } else if (mdsjNotificationsInitialized && newUnreads.length > 0 && typeof showToast === 'function' && !options.silent) {
             const latest = newUnreads[0];
             showToast(`New notification: ${latest.title}`, latest.type === 'urgent' ? 'warning' : 'info');
         }
@@ -19101,7 +19103,7 @@ function initNotificationsAndPresence() {
     applyAdminActionTabVisibility();
 
     sendPresenceHeartbeat('heartbeat');
-    fetchMyNotifications({ silent: true });
+    fetchMyNotifications({ silent: true, showUnreadToastOnLogin: true });
 
     if (!mdsjPresenceHeartbeatTimer) {
         mdsjPresenceHeartbeatTimer = setInterval(() => {
@@ -19145,14 +19147,81 @@ window.initNotificationsAndPresence = initNotificationsAndPresence;
 
 // ======================== ADMIN ONLINE USERS SUB-TAB & COMPOSER ========================
 
+function getAllUsersMergedWithPresence() {
+    const onlineByKey = new Map();
+    (Array.isArray(mdsjOnlineUsersCache) ? mdsjOnlineUsersCache : []).forEach(u => {
+        const key = String(u.username || u.userId || '').trim().toLowerCase();
+        if (key) onlineByKey.set(key, u);
+    });
+
+    const empList = (typeof getPayrollEmployees === 'function') ? getPayrollEmployees() : [];
+    const mergedMap = new Map();
+
+    (Array.isArray(USERS) ? USERS : []).forEach(u => {
+        const key = String(u.username || u.id || '').trim().toLowerCase();
+        if (!key) return;
+        const empMatch = empList.find(e =>
+            (u.empId && e.id && String(e.id).toLowerCase() === String(u.empId).toLowerCase()) ||
+            (u.employeeNo && e.employeeNo && String(e.employeeNo).toLowerCase() === String(u.employeeNo).toLowerCase())
+        );
+        const onlineRec = onlineByKey.get(key);
+        mergedMap.set(key, {
+            userId: u.id || u.username,
+            username: u.username,
+            displayName: (empMatch && empMatch.name) || u.displayName || u.username,
+            email: (empMatch && empMatch.email) || u.email || '',
+            role: (empMatch && empMatch.position) || u.role || 'User',
+            department: (empMatch && empMatch.department) || u.department || '',
+            isOnline: Boolean(onlineRec),
+            loginAt: onlineRec ? onlineRec.loginAt : null,
+            lastActiveAt: onlineRec ? onlineRec.lastActiveAt : null
+        });
+    });
+
+    onlineByKey.forEach((onlineRec, key) => {
+        if (!mergedMap.has(key)) {
+            mergedMap.set(key, {
+                userId: onlineRec.userId || onlineRec.username,
+                username: onlineRec.username,
+                displayName: onlineRec.displayName || onlineRec.username,
+                email: onlineRec.email || '',
+                role: onlineRec.role || 'User',
+                department: onlineRec.department || '',
+                isOnline: true,
+                loginAt: onlineRec.loginAt || null,
+                lastActiveAt: onlineRec.lastActiveAt || null
+            });
+        }
+    });
+
+    return Array.from(mergedMap.values()).sort((a, b) => {
+        if (a.isOnline !== b.isOnline) return a.isOnline ? -1 : 1;
+        if (a.isOnline && b.isOnline) return Number(b.lastActiveAt || 0) - Number(a.lastActiveAt || 0);
+        return String(a.displayName || '').localeCompare(String(b.displayName || ''));
+    });
+}
+
+function getFilteredUsersForOnlineTab() {
+    const allUsers = getAllUsersMergedWithPresence();
+    const q = String(document.getElementById('onlineUsersSearchInput')?.value || '').trim().toLowerCase();
+    const statusFilter = String(document.getElementById('onlineUsersStatusFilter')?.value || 'all').toLowerCase();
+    return allUsers.filter(u => {
+        if (statusFilter === 'online' && !u.isOnline) return false;
+        if (statusFilter === 'offline' && u.isOnline) return false;
+        if (!q) return true;
+        return [u.displayName, u.username, u.email, u.role, u.department].some(v => String(v || '').toLowerCase().includes(q));
+    });
+}
+
 function updateComposerSelectedBadge() {
     const badge = document.getElementById('composerSelectedCountBadge');
     if (badge) {
         badge.textContent = `${mdsjSelectedOnlineRecipients.size} selected`;
     }
     const selectAllCb = document.getElementById('onlineSelectAllCheckbox');
-    if (selectAllCb && mdsjOnlineUsersCache.length > 0) {
-        const allSelected = mdsjOnlineUsersCache.every(u => mdsjSelectedOnlineRecipients.has(String(u.username || u.userId).toLowerCase()));
+    const visibleUsers = getFilteredUsersForOnlineTab();
+    if (selectAllCb && visibleUsers.length > 0) {
+        const allSelected = visibleUsers.every(u => mdsjSelectedOnlineRecipients.has(String(u.username || u.userId).toLowerCase()));
         selectAllCb.checked = allSelected;
     } else if (selectAllCb) {
         selectAllCb.checked = false;
@@ -19170,13 +19239,17 @@ window.toggleOnlineRecipientSelection = toggleOnlineRecipientSelection;
 
 function toggleSelectAllOnlineUsers(checked) {
     if (typeof isAdmin !== 'function' || !isAdmin()) return;
+    const visibleUsers = getFilteredUsersForOnlineTab();
     if (checked) {
-        mdsjOnlineUsersCache.forEach(u => {
+        visibleUsers.forEach(u => {
             const key = String(u.username || u.userId || '').trim().toLowerCase();
             if (key) mdsjSelectedOnlineRecipients.add(key);
         });
     } else {
-        mdsjSelectedOnlineRecipients.clear();
+        visibleUsers.forEach(u => {
+            const key = String(u.username || u.userId || '').trim().toLowerCase();
+            if (key) mdsjSelectedOnlineRecipients.delete(key);
+        });
     }
     renderOnlineUsersList();
 }
@@ -19192,14 +19265,12 @@ function renderOnlineUsersList() {
         return;
     }
 
-    const q = String(document.getElementById('onlineUsersSearchInput')?.value || '').trim().toLowerCase();
-    const filtered = mdsjOnlineUsersCache.filter(u => {
-        if (!q) return true;
-        return [u.displayName, u.username, u.email, u.role, u.department].some(v => String(v || '').toLowerCase().includes(q));
-    });
+    const allUsers = getAllUsersMergedWithPresence();
+    const onlineCount = allUsers.filter(u => u.isOnline).length;
+    const filtered = getFilteredUsersForOnlineTab();
 
     if (countText) {
-        countText.textContent = `${mdsjOnlineUsersCache.length} Online`;
+        countText.textContent = `${onlineCount} Online • ${allUsers.length} Total`;
     }
 
     if (filtered.length === 0) {
@@ -19207,7 +19278,7 @@ function renderOnlineUsersList() {
             <tr>
                 <td colspan="6" style="text-align:center; padding:34px 16px; color:#64748b;">
                     <i class="fas fa-user-clock" style="font-size:1.6rem; color:#cbd5e1; display:block; margin-bottom:8px;"></i>
-                    ${q ? 'No matching online users found.' : 'No users currently online'}
+                    No matching users found.
                 </td>
             </tr>`;
         updateComposerSelectedBadge();
@@ -19218,6 +19289,9 @@ function renderOnlineUsersList() {
         const key = String(u.username || u.userId || '').trim().toLowerCase();
         const isChecked = mdsjSelectedOnlineRecipients.has(key);
         const emailMissing = !u.email;
+        const statusPill = u.isOnline
+            ? `<span class="online-status-pill"><span class="online-status-pill-dot"></span> Online</span>`
+            : `<span class="offline-status-pill"><span class="offline-status-pill-dot"></span> Offline</span>`;
         return `
             <tr>
                 <td style="text-align:center;">
@@ -19225,7 +19299,7 @@ function renderOnlineUsersList() {
                 </td>
                 <td>
                     <div style="display:flex; align-items:center; gap:8px;">
-                        <span class="online-status-pill"><span class="online-status-pill-dot"></span> Online</span>
+                        ${statusPill}
                         <div>
                             <div style="font-weight:700; color:#0f172a; font-size:0.86rem;">${escapeHtml(u.displayName || u.username)}</div>
                             <div style="font-size:0.74rem; color:#64748b;">@${escapeHtml(u.username)}</div>
@@ -19236,8 +19310,8 @@ function renderOnlineUsersList() {
                     ${emailMissing ? '<i class="fas fa-exclamation-triangle"></i> No email' : escapeHtml(u.email)}
                 </td>
                 <td><span class="status-badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.74rem; font-weight:600; padding:3px 8px;">${escapeHtml(u.role || 'User')}</span></td>
-                <td style="font-size:0.8rem; color:#475569;">${escapeHtml(formatShortClockTime(u.loginAt))}</td>
-                <td style="font-size:0.8rem; color:#15803d; font-weight:600;">${escapeHtml(formatRelativeTime(u.lastActiveAt))}</td>
+                <td style="font-size:0.8rem; color:#475569;">${u.isOnline ? escapeHtml(formatShortClockTime(u.loginAt)) : 'Logged out'}</td>
+                <td style="font-size:0.8rem; color:${u.isOnline ? '#15803d' : '#64748b'}; font-weight:600;">${u.isOnline ? escapeHtml(formatRelativeTime(u.lastActiveAt)) : 'Offline'}</td>
             </tr>`;
     }).join('');
 
@@ -19313,12 +19387,13 @@ async function submitAdminNotification(event) {
     const type = String(typeEl?.value || 'info').trim();
     const message = String(msgEl?.value || '').trim();
 
-    const selectedRecipients = mdsjOnlineUsersCache.filter(u =>
+    const allUsers = getAllUsersMergedWithPresence();
+    const selectedRecipients = allUsers.filter(u =>
         mdsjSelectedOnlineRecipients.has(String(u.username || u.userId || '').trim().toLowerCase())
     );
 
     if (selectedRecipients.length === 0) {
-        if (typeof showToast === 'function') showToast('Please select at least one online user recipient.', 'warning');
+        if (typeof showToast === 'function') showToast('Please select at least one user recipient.', 'warning');
         return;
     }
     if (!title || !message) {
