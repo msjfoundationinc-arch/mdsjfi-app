@@ -12888,19 +12888,41 @@ html.direct-profile-view:not(.user-logged-in) #btnEditFromView,
     border-radius: 999px;
 }
 
+.notif-panel-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
 .notif-mark-all-btn {
     border: none;
     background: transparent;
     color: #2563eb;
-    font-size: 0.76rem;
+    font-size: 0.74rem;
     font-weight: 600;
     cursor: pointer;
-    padding: 4px 8px;
+    padding: 4px 7px;
     border-radius: 6px;
 }
 
 .notif-mark-all-btn:hover {
     background: #eff6ff;
+}
+
+.notif-delete-all-btn {
+    border: none;
+    background: transparent;
+    color: #dc2626;
+    font-size: 0.74rem;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 4px 7px;
+    border-radius: 6px;
+}
+
+.notif-delete-all-btn:hover {
+    background: #fee2e2;
 }
 
 .notif-panel-body {

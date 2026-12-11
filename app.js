@@ -19069,6 +19069,31 @@ async function markAllNotificationsRead() {
 }
 window.markAllNotificationsRead = markAllNotificationsRead;
 
+async function deleteAllNotifications() {
+    if (!Array.isArray(mdsjNotificationsList) || mdsjNotificationsList.length === 0) {
+        if (typeof showToast === 'function') showToast('No notifications to delete.', 'info');
+        return;
+    }
+    if (!confirm('Are you sure you want to delete all notifications?')) return;
+
+    mdsjNotificationsList = [];
+    mdsjKnownUnreadIds.clear();
+    updateNotificationBadges(0);
+    renderNotificationDropdownList();
+    try {
+        const origin = (typeof getAppOrigin === 'function') ? getAppOrigin() : '';
+        await fetch((origin || '') + '/api/notifications', {
+            method: 'DELETE',
+            cache: 'no-store',
+            headers: getAuthApiHeaders()
+        });
+        if (typeof showToast === 'function') showToast('All notifications deleted.', 'success');
+    } catch (e) {
+        if (typeof showToast === 'function') showToast('Failed to delete notifications from server.', 'error');
+    }
+}
+window.deleteAllNotifications = deleteAllNotifications;
+
 function initNotificationsAndPresence() {
     const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
     if (!u || !u.username) return;

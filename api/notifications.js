@@ -226,7 +226,7 @@ module.exports = async function handler(req, res) {
   setNoCacheHeaders(res);
 
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, x-mdsj-user-id, x-mdsj-username, x-mdsj-role, x-mdsj-display-name, x-mdsj-email');
 
   if (req.method === 'OPTIONS') {
@@ -256,6 +256,25 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  if (req.method === 'DELETE') {
+    const caller = getCallerFromRequest(req, null);
+    if (!caller.authenticated) {
+      return res.status(401).json({ ok: false, error: 'Authentication required.' });
+    }
+    const all = await loadNotifications(cfg);
+    const remaining = all.filter(n => !matchesCallerIdentity(caller, n.recipientId, n.recipientUsername));
+    const deletedCount = all.length - remaining.length;
+    if (deletedCount > 0) {
+      await saveNotifications(cfg, remaining);
+    }
+    return res.status(200).json({
+      ok: true,
+      deletedCount,
+      notifications: [],
+      unreadCount: 0
+    });
+  }
+
   if (req.method === 'PATCH') {
     const body = await parseJsonBody(req);
     const caller = getCallerFromRequest(req, body);
@@ -264,6 +283,10 @@ module.exports = async function handler(req, res) {
     }
 
     const action = String((body && body.action) || 'mark_read').toLowerCase();
+    if (action === 'delete_all') {
+      req.method = 'DELETE';
+      return handler(req, res);
+    }
     const targetId = String((body && body.id) || '').trim();
 
     const all = await loadNotifications(cfg);
@@ -303,11 +326,15 @@ module.exports = async function handler(req, res) {
       return res.status(401).json({ ok: false, error: 'Authentication required.' });
     }
 
-    // Allow POST fallback for mark_read / mark_all_read
+    // Allow POST fallback for mark_read / mark_all_read / delete_all
     const bodyAction = String((body && body.action) || '').toLowerCase();
     if (bodyAction === 'mark_read' || bodyAction === 'mark_all_read') {
       req.method = 'PATCH';
       req.body = body;
+      return handler(req, res);
+    }
+    if (bodyAction === 'delete_all') {
+      req.method = 'DELETE';
       return handler(req, res);
     }
 
