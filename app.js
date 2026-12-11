@@ -522,6 +522,30 @@ function isTeacher() {
 }
 window.isTeacher = isTeacher;
 
+function isOwnTeacherProfile(emp) {
+    if (!emp) return false;
+    const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+    if (!u) return false;
+    const norm = v => String(v || '').trim().toLowerCase();
+    const uEmpId = norm(u.empId);
+    const uEmpNo = norm(u.employeeNo);
+    const uId = norm(u.id);
+    const uName = norm(u.displayName);
+    const eId = norm(emp.id);
+    const eNo = norm(emp.employeeNo);
+    const eName = norm(emp.name);
+    if (uEmpId && eId && uEmpId === eId) return true;
+    if (uEmpNo && eNo && uEmpNo === eNo) return true;
+    if (uId && eId && uId === eId) return true;
+    if (Array.isArray(u.aliases)) {
+        const aliasSet = u.aliases.map(norm);
+        if ((eId && aliasSet.includes(eId)) || (eNo && aliasSet.includes(eNo))) return true;
+    }
+    if (uName && eName && uName === eName) return true;
+    return false;
+}
+window.isOwnTeacherProfile = isOwnTeacherProfile;
+
 function isAuditor() {
     const u = getCurrentUser();
     if (!u) return false;
@@ -2419,9 +2443,57 @@ async function pullAppStateFromCloud(options = {}) {
                 }
             }
 
+            // Authoritative last-write-wins sync for exam_overrides so revoking/deleting overrides propagates instead of being re-added
+            const remoteOverrides = collections.exam_overrides;
+            let localOverrides = {};
+            try {
+                const rawOv = localStorage.getItem('mdsj_exam_overrides');
+                if (rawOv) localOverrides = JSON.parse(rawOv) || {};
+            } catch (e) {}
+            const localOvTs = Number(localTs.exam_overrides) || 0;
+            if (!remoteOverrides || !remoteOverrides.data || typeof remoteOverrides.data !== 'object') {
+                if (Object.keys(localOverrides).length > 0 && canTrustServerState) {
+                    pushBackQueue.push({ ck: 'exam_overrides', data: localOverrides });
+                }
+            } else {
+                const remoteOvTs = Number(remoteOverrides.updatedAt) || 0;
+                if (remoteOvTs > localOvTs) {
+                    const nextOverrides = (remoteOverrides.data && typeof remoteOverrides.data === 'object') ? remoteOverrides.data : {};
+                    try { localStorage.setItem('mdsj_exam_overrides', JSON.stringify(nextOverrides)); } catch (e) {}
+                    setCloudTimestamp('exam_overrides', remoteOvTs);
+                    changedAny = true;
+                    // Keep student.examOverride in sync so revoked overrides do not resurrect from student objects
+                    try {
+                        const stRaw = localStorage.getItem(STORAGE_KEY);
+                        if (stRaw) {
+                            const stList = JSON.parse(stRaw);
+                            if (Array.isArray(stList)) {
+                                let stChanged = false;
+                                stList.forEach(st => {
+                                    if (!st) return;
+                                    const stKeys = [st.id, st.studentNo, st.studentNumber, st.lrn, st.name].filter(Boolean).map(v => String(v).trim());
+                                    const matchedOv = stKeys.map(k => nextOverrides[k]).find(Boolean) || null;
+                                    if (matchedOv && JSON.stringify(st.examOverride) !== JSON.stringify(matchedOv)) {
+                                        st.examOverride = matchedOv;
+                                        stChanged = true;
+                                    } else if (!matchedOv && st.examOverride) {
+                                        delete st.examOverride;
+                                        stChanged = true;
+                                    }
+                                });
+                                if (stChanged) {
+                                    localStorage.setItem(STORAGE_KEY, JSON.stringify(stList));
+                                }
+                            }
+                        }
+                    } catch (e) {}
+                } else if (localOvTs > remoteOvTs) {
+                    pushBackQueue.push({ ck: 'exam_overrides', data: localOverrides });
+                }
+            }
+
             // Object map collections merged by key
             const mapCollections = [
-                { ck: 'exam_overrides', lsKey: 'mdsj_exam_overrides' },
                 { ck: 'user_passwords', lsKey: 'mdsj_user_passwords' }
             ];
             for (const { ck, lsKey } of mapCollections) {
@@ -13068,7 +13140,7 @@ function proceedRevokeClearanceOverride(s) {
     }
     if (s.lrn) delete overrides[String(s.lrn).trim()];
 
-    saveExamOverrides(overrides);
+    saveExamOverrides(overrides, { immediate: true });
 
     delete s.examOverride;
     s.examOverride = null;
@@ -13080,7 +13152,7 @@ function proceedRevokeClearanceOverride(s) {
             found.examOverride = null;
         }
     }
-    if (typeof saveStudents === 'function') saveStudents();
+    if (typeof saveStudents === 'function') saveStudents({ immediate: true });
 
     if (typeof logActivity === 'function') {
         logActivity('Clearance Override Revoked', `Revoked exam clearance override for ${s.lastName}, ${s.firstName}`, { studentId: s.id, lrn: s.lrn });
@@ -13109,14 +13181,14 @@ function revokeAllClearanceOverrides() {
             return;
         }
 
-        saveExamOverrides({});
+        saveExamOverrides({}, { immediate: true });
 
         if (typeof students !== 'undefined' && Array.isArray(students)) {
             students.forEach(st => {
                 delete st.examOverride;
                 st.examOverride = null;
             });
-            if (typeof saveStudents === 'function') saveStudents();
+            if (typeof saveStudents === 'function') saveStudents({ immediate: true });
         }
 
         if (typeof logActivity === 'function') {
@@ -15448,32 +15520,20 @@ function renderTeachersPage(list) {
             cardsGrid.innerHTML = list.map(emp => {
                 const initials = (emp.name || 'T').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
                 const photoSrc = emp.photo || '';
-                const isLocked = emp.profileLocked || emp.teacherEditedOnce || (localStorage.getItem('mdsj_teacher_profile_saved_' + emp.id) === 'true');
+                const isOwnProfile = !isUserTeacher || isOwnTeacherProfile(emp);
                 const avatarHtml = photoSrc
                     ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name)}" style="width:100%; height:100%; object-fit:cover; border-radius:50%;">`
                     : `<span style="font-weight:700; font-size:1.4rem; color:var(--primary);">${initials}</span>`;
 
-                const editBtnHtml = isUserAuditor ? '' : ((isUserTeacher && isLocked)
-                    ? `<button type="button" class="btn-sm btn-secondary" onclick="handleLockedTeacherEdit('${emp.id}')" title="Profile finalized and locked. Coordinate with Administration for edits." style="padding:5px 9px; font-size:0.78rem; background:#f1f5f9; color:#64748b; border-color:#cbd5e1; cursor:not-allowed;">
-                        <i class="fas fa-lock"></i> Locked
-                       </button>`
-                    : `<button type="button" class="btn-sm btn-secondary" onclick="openEditTeacherDetailsModal('${emp.id}')" title="${isUserTeacher ? 'Edit and finalize profile (Editable once)' : 'Edit Teacher\'s Profile & Credentials'}" style="padding:5px 9px; font-size:0.78rem; background:#eff6ff; color:#2563eb; border-color:#93c5fd;">
-                        <i class="fas fa-user-edit"></i> Edit${isUserTeacher ? ' (1x)' : ''}
-                       </button>`);
+                const editBtnHtml = (isUserAuditor || !isOwnProfile) ? '' : `<button type="button" class="btn-sm btn-secondary" onclick="openEditTeacherDetailsModal('${emp.id}')" title="${isUserTeacher ? 'Edit My Profile' : 'Edit Teacher\'s Profile & Credentials'}" style="padding:5px 9px; font-size:0.78rem; background:#eff6ff; color:#2563eb; border-color:#93c5fd;">
+                        <i class="fas fa-user-edit"></i> Edit
+                       </button>`;
 
-                const photoBtnHtml = isUserAuditor ? '' : ((isUserTeacher && isLocked)
-                    ? `<button type="button" class="btn-sm btn-secondary" onclick="handleLockedTeacherPhoto('${emp.id}')" title="Photo finalized and locked" style="padding:5px 9px; font-size:0.78rem; background:#f1f5f9; color:#64748b; border-color:#cbd5e1; cursor:not-allowed;">
-                        <i class="fas fa-lock"></i> Photo
-                       </button>`
-                    : `<button type="button" class="btn-sm btn-secondary" onclick="openTeacherPhotoModal('${emp.id}')" title="Upload / change photo" style="padding:5px 9px; font-size:0.78rem;">
+                const photoBtnHtml = (isUserAuditor || !isOwnProfile) ? '' : `<button type="button" class="btn-sm btn-secondary" onclick="openTeacherPhotoModal('${emp.id}')" title="Upload / change photo" style="padding:5px 9px; font-size:0.78rem;">
                         <i class="fas fa-camera"></i> Photo
-                       </button>`);
+                       </button>`;
 
-                const statusBadgeHtml = isLocked
-                    ? `<span class="status-badge" style="background:#fef3c7; color:#92400e; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:12px; border:1px solid #fde68a;" title="Profile finalized and locked from further edits"><i class="fas fa-lock"></i> Finalized</span>`
-                    : (isUserTeacher
-                        ? `<span class="status-badge" style="background:#dbeafe; color:#1e40af; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:12px; border:1px solid #bfdbfe;" title="You can edit and finalize your profile once"><i class="fas fa-edit"></i> Edit (1x)</span>`
-                        : `<span class="status-badge" style="background:#dcfce7; color:#15803d; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:12px;"><i class="fas fa-check-circle"></i> Active</span>`);
+                const statusBadgeHtml = `<span class="status-badge" style="background:#dcfce7; color:#15803d; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:12px;"><i class="fas fa-check-circle"></i> Active</span>`;
 
                 return `
                     <div class="teacher-profile-card" style="background:#fff; border-radius:12px; border:1px solid #e2e8f0; padding:18px; box-shadow:0 3px 10px rgba(0,0,0,0.04); display:flex; flex-direction:column; transition:transform 0.15s, box-shadow 0.15s; position:relative;">
@@ -15534,30 +15594,20 @@ function renderTeachersPage(list) {
             tbody.innerHTML = list.map((emp, idx) => {
                 const initials = (emp.name || 'T').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
                 const photoSrc = emp.photo || '';
-                const isLocked = emp.profileLocked || emp.teacherEditedOnce || (localStorage.getItem('mdsj_teacher_profile_saved_' + emp.id) === 'true');
+                const isOwnProfile = !isUserTeacher || isOwnTeacherProfile(emp);
                 const thumbHtml = photoSrc
                     ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name)}" style="width:24px; height:24px; border-radius:50%; object-fit:cover; border:1px solid #2563eb; cursor:pointer;" onclick="openTeacherProfileModal('${emp.id}')">`
                     : `<div style="width:24px; height:24px; border-radius:50%; background:#e0f2fe; color:#0369a1; font-weight:700; font-size:0.65rem; display:flex; align-items:center; justify-content:center; margin:auto; cursor:pointer;" onclick="openTeacherProfileModal('${emp.id}')">${initials}</div>`;
 
-                const tblEditBtn = isUserAuditor ? '' : ((isUserTeacher && isLocked)
-                    ? `<button type="button" class="btn-icon" onclick="handleLockedTeacherEdit('${emp.id}')" title="Profile finalized and locked. Coordinate with Administration for edits." style="background:#f1f5f9; color:#94a3b8; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px; cursor:not-allowed;">
-                        <i class="fas fa-lock"></i>
-                       </button>`
-                    : `<button type="button" class="btn-icon edit" onclick="openEditTeacherDetailsModal('${emp.id}')" title="${isUserTeacher ? 'Edit Profile (1x)' : 'Edit Teacher\'s Profile & Credentials'}" style="background:#eff6ff; color:#2563eb; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px;">
+                const tblEditBtn = (isUserAuditor || !isOwnProfile) ? '' : `<button type="button" class="btn-icon edit" onclick="openEditTeacherDetailsModal('${emp.id}')" title="${isUserTeacher ? 'Edit My Profile' : 'Edit Teacher\'s Profile & Credentials'}" style="background:#eff6ff; color:#2563eb; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px;">
                         <i class="fas fa-user-edit"></i>
-                       </button>`);
+                       </button>`;
 
-                const tblPhotoBtn = isUserAuditor ? '' : ((isUserTeacher && isLocked)
-                    ? `<button type="button" class="btn-icon" onclick="handleLockedTeacherPhoto('${emp.id}')" title="Photo finalized and locked" style="background:#f1f5f9; color:#94a3b8; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px; cursor:not-allowed;">
-                        <i class="fas fa-lock"></i>
-                       </button>`
-                    : `<button type="button" class="btn-icon" onclick="openTeacherPhotoModal('${emp.id}')" title="Change Photo" style="background:#f1f5f9; color:#475569; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px;">
+                const tblPhotoBtn = (isUserAuditor || !isOwnProfile) ? '' : `<button type="button" class="btn-icon" onclick="openTeacherPhotoModal('${emp.id}')" title="Change Photo" style="background:#f1f5f9; color:#475569; width:21px; height:21px; border-radius:3px; font-size:0.64rem; margin:0 1px;">
                         <i class="fas fa-camera"></i>
-                       </button>`);
+                       </button>`;
 
-                const tblStatusBadge = isLocked
-                    ? `<span class="status-badge" style="background:#fef3c7; color:#92400e; font-size:0.63rem; font-weight:700; padding:1.5px 4px;"><i class="fas fa-lock" style="font-size:0.60rem;"></i> Finalized</span>`
-                    : `<span class="status-badge" style="background:#dcfce7; color:#15803d; font-size:0.63rem; font-weight:700; padding:1.5px 4px;"><i class="fas fa-check-circle" style="font-size:0.60rem;"></i> Active</span>`;
+                const tblStatusBadge = `<span class="status-badge" style="background:#dcfce7; color:#15803d; font-size:0.63rem; font-weight:700; padding:1.5px 4px;"><i class="fas fa-check-circle" style="font-size:0.60rem;"></i> Active</span>`;
 
                 return `
                     <tr data-emp-id="${emp.id}">
@@ -15618,7 +15668,8 @@ function openTeacherProfileModal(empId) {
     if (!modal || !body) return;
 
     const isUserTeacher = typeof isTeacher === 'function' && isTeacher();
-    const isLocked = emp.profileLocked || emp.teacherEditedOnce || (localStorage.getItem('mdsj_teacher_profile_saved_' + emp.id) === 'true');
+    const isUserAuditor = typeof isAuditor === 'function' && isAuditor();
+    const canEditThisProfile = !isUserAuditor && (!isUserTeacher || isOwnTeacherProfile(emp));
 
     // Update Modal Title
     const titleEl = document.getElementById('teacherProfileModalTitle');
@@ -15631,43 +15682,26 @@ function openTeacherProfileModal(empId) {
     const btnPhotoFromProf = document.getElementById('btnUploadPhotoFromProfile');
 
     if (btnEditFromProf) {
-        if (isUserTeacher && isLocked) {
-            btnEditFromProf.disabled = false;
-            btnEditFromProf.onclick = function() { handleLockedTeacherEdit(emp.id); };
-            btnEditFromProf.innerHTML = '<i class="fas fa-lock"></i> Profile Finalized (Locked)';
-            btnEditFromProf.style.background = '#f1f5f9';
-            btnEditFromProf.style.color = '#64748b';
-            btnEditFromProf.style.borderColor = '#cbd5e1';
-            btnEditFromProf.style.cursor = 'not-allowed';
-            btnEditFromProf.title = 'You have already edited and saved your profile. Contact Administration for further changes.';
-        } else if (isUserTeacher && !isLocked) {
-            btnEditFromProf.disabled = false;
-            btnEditFromProf.onclick = openEditTeacherDetailsModalFromProfile;
-            btnEditFromProf.innerHTML = '<i class="fas fa-user-edit"></i> Edit Details (1x Allowed)';
-            btnEditFromProf.style.background = '#fef3c7';
-            btnEditFromProf.style.color = '#92400e';
-            btnEditFromProf.style.borderColor = '#fde68a';
-            btnEditFromProf.style.cursor = 'pointer';
-            btnEditFromProf.title = 'Edit your profile details once before final lock';
+        if (!canEditThisProfile) {
+            btnEditFromProf.style.display = 'none';
         } else {
+            btnEditFromProf.style.display = '';
             btnEditFromProf.disabled = false;
             btnEditFromProf.onclick = openEditTeacherDetailsModalFromProfile;
-            btnEditFromProf.innerHTML = '<i class="fas fa-user-edit"></i> Edit Teacher Details';
+            btnEditFromProf.innerHTML = isUserTeacher ? '<i class="fas fa-user-edit"></i> Edit My Profile' : '<i class="fas fa-user-edit"></i> Edit Teacher Details';
             btnEditFromProf.style.background = '#fef3c7';
             btnEditFromProf.style.color = '#92400e';
             btnEditFromProf.style.borderColor = '#fde68a';
             btnEditFromProf.style.cursor = 'pointer';
-            btnEditFromProf.title = 'Edit Teacher Profile & Credentials';
+            btnEditFromProf.title = isUserTeacher ? 'Edit your own teacher profile' : 'Edit Teacher Profile & Credentials';
         }
     }
 
     if (btnPhotoFromProf) {
-        if (isUserTeacher && isLocked) {
-            btnPhotoFromProf.onclick = function() { handleLockedTeacherPhoto(emp.id); };
-            btnPhotoFromProf.innerHTML = '<i class="fas fa-lock"></i> Photo Locked';
-            btnPhotoFromProf.style.opacity = '0.7';
-            btnPhotoFromProf.style.cursor = 'not-allowed';
+        if (!canEditThisProfile) {
+            btnPhotoFromProf.style.display = 'none';
         } else {
+            btnPhotoFromProf.style.display = '';
             btnPhotoFromProf.onclick = triggerPhotoUploadFromProfile;
             btnPhotoFromProf.innerHTML = '<i class="fas fa-camera"></i> Change Photo';
             btnPhotoFromProf.style.opacity = '1';
@@ -15681,17 +15715,15 @@ function openTeacherProfileModal(empId) {
         ? `<img src="${photoSrc}" alt="${escapeHtml(emp.name)}" style="width:105px; height:105px; border-radius:50%; object-fit:cover; border:3px solid #2563eb; box-shadow:0 4px 12px rgba(0,0,0,0.12);">`
         : `<div style="width:105px; height:105px; border-radius:50%; background:#e0f2fe; color:#0369a1; font-weight:700; font-size:2.2rem; display:flex; align-items:center; justify-content:center; border:3px solid #2563eb; box-shadow:0 4px 12px rgba(0,0,0,0.12);">${initials}</div>`;
 
-    const statusPill = isLocked
-        ? `<span class="status-badge" style="background:#fef3c7; color:#92400e; font-size:0.75rem; font-weight:700; padding:2px 8px; border-radius:12px; border:1px solid #fde68a;"><i class="fas fa-lock"></i> Finalized &amp; Locked</span>`
-        : (isUserTeacher ? `<span class="status-badge" style="background:#dbeafe; color:#1e40af; font-size:0.75rem; font-weight:700; padding:2px 8px; border-radius:12px; border:1px solid #bfdbfe;"><i class="fas fa-edit"></i> Editable (1x)</span>` : '');
+    const statusPill = '';
 
     body.innerHTML = `
         <div style="display:flex; flex-direction:column; gap:16px;">
             <!-- Header with Photo and Core Info -->
             <div style="display:flex; gap:18px; align-items:center; border-bottom:1px solid #e2e8f0; padding-bottom:14px; flex-wrap:wrap;">
-                <div style="flex-shrink:0; position:relative; ${(!isUserTeacher || !isLocked) ? 'cursor:pointer;' : ''}" onclick="${(!isUserTeacher || !isLocked) ? 'triggerPhotoUploadFromProfile()' : 'handleLockedTeacherPhoto(\'' + emp.id + '\')'}" title="${(!isUserTeacher || !isLocked) ? 'Click to upload or replace photo' : 'Photo finalized and locked'}">
+                <div style="flex-shrink:0; position:relative; ${canEditThisProfile ? 'cursor:pointer;' : ''}" ${canEditThisProfile ? 'onclick="triggerPhotoUploadFromProfile()" title="Click to upload or replace photo"' : ''}>
                     ${avatarHtml}
-                    ${(!isUserTeacher || !isLocked) ? `<span style="position:absolute; bottom:2px; right:2px; background:#2563eb; color:#fff; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:0.75rem; border:2px solid #fff;"><i class="fas fa-camera"></i></span>` : ''}
+                    ${canEditThisProfile ? `<span style="position:absolute; bottom:2px; right:2px; background:#2563eb; color:#fff; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:0.75rem; border:2px solid #fff;"><i class="fas fa-camera"></i></span>` : ''}
                 </div>
                 <div style="flex:1; min-width:240px;">
                     <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
@@ -15866,36 +15898,19 @@ function openEditTeacherDetailsModal(empId) {
     if (!emp) return;
 
     const isUserTeacher = typeof isTeacher === 'function' && isTeacher();
-    const isLocked = emp.profileLocked || emp.teacherEditedOnce || (localStorage.getItem('mdsj_teacher_profile_saved_' + emp.id) === 'true');
-
-    if (isUserTeacher && isLocked) {
-        showToast('Profile Locked: You have already edited and saved your profile. For any further changes, please coordinate with the Administration Office.', 'warning');
+    if (isUserTeacher && !isOwnTeacherProfile(emp)) {
+        const curU = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+        showToast('Access Restricted: You are logged in as ' + ((curU && curU.displayName) || 'Faculty') + '. You can only edit your own teacher profile.', 'warning');
         return;
-    }
-
-    const savedEmpIdByTeacher = localStorage.getItem('mdsj_teacher_account_saved_emp_id');
-    if (isUserTeacher && savedEmpIdByTeacher && savedEmpIdByTeacher !== emp.id) {
-        showToast('Profile Locked: You have already finalized your faculty profile record. You cannot edit other faculty records.', 'warning');
-        return;
-    }
-
-    const curU = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-    if (isUserTeacher && curU && (curU.empId || curU.employeeNo)) {
-        const uEmpId = (curU.empId || ('EMP-' + curU.employeeNo)).toLowerCase();
-        const uEmpNo = (curU.employeeNo || (curU.empId || '').replace(/^EMP-/, '')).toLowerCase();
-        if ((emp.id && emp.id.toLowerCase() !== uEmpId) && (emp.employeeNo && emp.employeeNo.toLowerCase() !== uEmpNo)) {
-            showToast('Access Restricted: You are logged in as ' + (curU.displayName || 'Faculty') + '. You can only edit your own faculty profile.', 'warning');
-            return;
-        }
     }
 
     document.getElementById('editTeacherEmpId').value = emp.id;
     document.getElementById('editTeacherDetailsTitle').textContent = `Edit Profile: ${emp.name} (${emp.employeeNo})`;
 
-    // Banner visibility
+    // Banner visibility (no one-time lock banner needed)
     const teacherNotice = document.getElementById('teacherOneTimeNotice');
     if (teacherNotice) {
-        teacherNotice.style.display = isUserTeacher ? 'block' : 'none';
+        teacherNotice.style.display = 'none';
     }
     const adminNotice = document.getElementById('adminUnlockNotice');
     if (adminNotice) {
@@ -15974,10 +15989,8 @@ function handleSaveTeacherDetails(e) {
     }
 
     const isUserTeacher = typeof isTeacher === 'function' && isTeacher();
-    const isLocked = all[idx].profileLocked || all[idx].teacherEditedOnce || (localStorage.getItem('mdsj_teacher_profile_saved_' + empId) === 'true');
-
-    if (isUserTeacher && isLocked) {
-        showToast('Profile Locked: You have already edited and saved your profile. For any further changes, please coordinate with the Administration Office.', 'warning');
+    if (isUserTeacher && !isOwnTeacherProfile(all[idx])) {
+        showToast('Access Restricted: You can only edit your own teacher profile.', 'warning');
         return;
     }
 
@@ -16027,15 +16040,11 @@ function handleSaveTeacherDetails(e) {
         emergencyPhone: document.getElementById('tEditEmergencyPhone').value.trim()
     };
 
-    // If edited by a teacher, lock it permanently from further edits!
+    // Teachers can edit their own profile without limit; clear any legacy lock flags
     if (isUserTeacher) {
-        updatedEmp.profileLocked = true;
-        updatedEmp.teacherEditedOnce = true;
+        updatedEmp.profileLocked = false;
+        updatedEmp.teacherEditedOnce = false;
         updatedEmp.teacherEditedAt = new Date().toISOString();
-        try {
-            localStorage.setItem('mdsj_teacher_profile_saved_' + empId, 'true');
-            localStorage.setItem('mdsj_teacher_account_saved_emp_id', empId);
-        } catch(e) {}
     }
 
     all[idx] = updatedEmp;
@@ -16084,11 +16093,7 @@ function handleSaveTeacherDetails(e) {
         openTeacherProfileModal(updatedEmp.id);
     }
 
-    if (isUserTeacher) {
-        showToast(`Profile details saved and finalized successfully! Your profile is now locked from further edits.`, 'success');
-    } else {
-        showToast(`Profile details for ${updatedEmp.name} updated successfully!`, 'success');
-    }
+    showToast(`Profile details for ${updatedEmp.name} updated successfully!`, 'success');
 }
 
 function printTeacherProfile(empId) {
@@ -16223,26 +16228,10 @@ function openTeacherPhotoModal(empId) {
     const emp = all.find(e => e.id === empId || e.employeeNo === empId);
     if (!emp) return;
 
-    if (typeof isTeacher === 'function' && isTeacher()) {
-        const isLocked = emp.profileLocked || emp.teacherEditedOnce || (localStorage.getItem('mdsj_teacher_profile_saved_' + emp.id) === 'true');
-        if (isLocked) {
-            showToast('Photo Locked: Your profile picture is finalized and cannot be modified. Please coordinate with Administration.', 'warning');
-            return;
-        }
-        const savedEmpIdByTeacher = localStorage.getItem('mdsj_teacher_account_saved_emp_id');
-        if (savedEmpIdByTeacher && savedEmpIdByTeacher !== emp.id) {
-            showToast('Access Restricted: You cannot modify pictures of other faculty members.', 'warning');
-            return;
-        }
+    if (typeof isTeacher === 'function' && isTeacher() && !isOwnTeacherProfile(emp)) {
         const curU = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
-        if (curU && (curU.empId || curU.employeeNo)) {
-            const uEmpId = (curU.empId || ('EMP-' + curU.employeeNo)).toLowerCase();
-            const uEmpNo = (curU.employeeNo || (curU.empId || '').replace(/^EMP-/, '')).toLowerCase();
-            if ((emp.id && emp.id.toLowerCase() !== uEmpId) && (emp.employeeNo && emp.employeeNo.toLowerCase() !== uEmpNo)) {
-                showToast('Access Restricted: You are logged in as ' + (curU.displayName || 'Faculty') + '. You can only modify your own profile picture.', 'warning');
-                return;
-            }
-        }
+        showToast('Access Restricted: You are logged in as ' + ((curU && curU.displayName) || 'Faculty') + '. You can only modify your own profile picture.', 'warning');
+        return;
     }
 
     activePhotoUploadEmp = emp;
@@ -16462,12 +16451,9 @@ function saveTeacherPhotoModal() {
         return;
     }
 
-    if (typeof isTeacher === 'function' && isTeacher()) {
-        const isLocked = emp.profileLocked || emp.teacherEditedOnce || (localStorage.getItem('mdsj_teacher_profile_saved_' + emp.id) === 'true');
-        if (isLocked) {
-            showToast('Photo Locked: Your profile picture is finalized and cannot be modified.', 'warning');
-            return;
-        }
+    if (typeof isTeacher === 'function' && isTeacher() && !isOwnTeacherProfile(emp)) {
+        showToast('Access Restricted: You can only modify your own profile picture.', 'warning');
+        return;
     }
 
     emp.photo = teacherPhotoPendingDataUrl || '';
