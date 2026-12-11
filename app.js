@@ -2099,6 +2099,10 @@ async function manualCloudSyncNow() {
 window.manualCloudSyncNow = manualCloudSyncNow;
 
 function exportFullSystemBackup() {
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        if (typeof showToast === 'function') showToast('Access Restricted: Only administrator accounts can export full system backups.', 'warning');
+        return;
+    }
     try {
         const backup = {
             exportedAt: new Date().toISOString(),
@@ -2133,6 +2137,10 @@ function exportFullSystemBackup() {
 window.exportFullSystemBackup = exportFullSystemBackup;
 
 function triggerImportFullSystemBackup() {
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        if (typeof showToast === 'function') showToast('Access Restricted: Only administrator accounts can restore system backups.', 'warning');
+        return;
+    }
     if (typeof guardAuditorReadOnly === 'function' && guardAuditorReadOnly('restoring a system backup')) return;
     const input = document.getElementById('fullBackupImportInput');
     if (input) {
@@ -2143,6 +2151,11 @@ function triggerImportFullSystemBackup() {
 window.triggerImportFullSystemBackup = triggerImportFullSystemBackup;
 
 async function handleFullSystemBackupImport(inputEl) {
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        if (typeof showToast === 'function') showToast('Access Restricted: Only administrator accounts can restore system backups.', 'warning');
+        if (inputEl) inputEl.value = '';
+        return;
+    }
     const file = inputEl && inputEl.files && inputEl.files[0];
     if (!file) return;
     try {
@@ -2907,6 +2920,8 @@ function showApp(user) {
     try { refreshAll(); } catch (e) {}
     try { updatePayrollArchivesBadge(); } catch (e) {}
     try { applyAuditorReadOnlyUI(); } catch (e) {}
+    try { applyAdminActionTabVisibility(); } catch (e) {}
+    try { initNotificationsAndPresence(); } catch (e) {}
 
     // Restore current active page on refresh / F5 within active session
     let savedPage = 'dashboard';
@@ -2961,6 +2976,12 @@ function navigateTo(pageId) {
         }
     }
 
+    if (pageId === 'online-users' && (typeof isAdmin !== 'function' || !isAdmin())) {
+        showToast('Access Restricted: Only administrator accounts can view Online Users.', 'warning');
+        navigateTo('dashboard');
+        return;
+    }
+
     if (pageId !== 'add-student' && typeof stopStudentPhotoCamera === 'function') {
         stopStudentPhotoCamera();
     }
@@ -2978,6 +2999,8 @@ function navigateTo(pageId) {
 
     const ylDropdown = document.getElementById('navYearLevelDropdown');
     const ylToggle = document.getElementById('btnYearLevelToggle');
+    const actDropdown = document.getElementById('navActionDropdown');
+    const actToggle = document.getElementById('btnActionMenuToggle');
 
     if (pageId.startsWith('grade')) {
         if (ylDropdown) ylDropdown.classList.add('open');
@@ -2987,10 +3010,21 @@ function navigateTo(pageId) {
         }
         const activeSub = document.querySelector(`.nav-subitem[data-page="${pageId}"]`);
         if (activeSub) activeSub.classList.add('active');
+        if (actToggle) actToggle.classList.remove('active');
+    } else if (pageId === 'online-users') {
+        if (actDropdown) actDropdown.classList.add('open');
+        if (actToggle) {
+            actToggle.classList.add('active');
+            actToggle.setAttribute('aria-expanded', 'true');
+        }
+        const activeSub = document.getElementById('navOnlineUsersSubtab');
+        if (activeSub) activeSub.classList.add('active');
+        if (ylToggle) ylToggle.classList.remove('active');
     } else {
         const navItem = document.querySelector(`.nav-item[data-page="${pageId}"]`);
         if (navItem) navItem.classList.add('active');
         if (ylToggle) ylToggle.classList.remove('active');
+        if (actToggle) actToggle.classList.remove('active');
     }
 
     document.querySelectorAll('.page').forEach(p => {
@@ -3031,7 +3065,8 @@ function navigateTo(pageId) {
             'activities': 'Current Activities Log',
             'promote': 'Advance / Promote S.Y.',
             'alumni': 'JHS Finisher / Alumni Directory',
-            'archive': 'Archived Records'
+            'archive': 'Archived Records',
+            'online-users': 'Action › Online Users'
         };
         const isEditing = Boolean(document.getElementById('editStudentId')?.value);
         const breadcrumbEl = document.getElementById('topUtilityPageTitle');
@@ -3065,6 +3100,7 @@ function navigateTo(pageId) {
     else if (pageId === 'activities') refreshActivitiesPage();
     else if (pageId === 'promote') initPromotePage();
     else if (pageId === 'alumni') refreshAlumniPage();
+    else if (pageId === 'online-users') refreshOnlineUsersPage();
     else if (pageId === 'add-student') {
         if (window._skipNextAddStudentReset) {
             window._skipNextAddStudentReset = false;
@@ -18752,3 +18788,584 @@ if (document.readyState === 'loading') {
 } else {
     initApp();
 }
+
+
+// ======================== IN-APP & EMAIL NOTIFICATION SYSTEM + ONLINE PRESENCE ========================
+
+let mdsjNotificationsList = [];
+let mdsjKnownUnreadIds = new Set();
+let mdsjNotificationsInitialized = false;
+let mdsjNotificationPollTimer = null;
+let mdsjPresenceHeartbeatTimer = null;
+let mdsjOnlineUsersRefreshTimer = null;
+let mdsjOnlineUsersCache = [];
+let mdsjSelectedOnlineRecipients = new Set();
+let mdsjPresenceLoginAt = Date.now();
+
+function getAuthApiHeaders() {
+    const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+    if (!u) return { 'Content-Type': 'application/json' };
+    return {
+        'Content-Type': 'application/json',
+        'x-mdsj-user-id': String(u.id || u.username || ''),
+        'x-mdsj-username': String(u.username || u.id || ''),
+        'x-mdsj-role': String(u.role || ''),
+        'x-mdsj-display-name': String(u.displayName || u.username || ''),
+        'x-mdsj-email': String(u.email || '')
+    };
+}
+
+function toggleActionMenuDropdown(event) {
+    if (event) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    }
+    if (typeof isAdmin !== 'function' || !isAdmin()) return;
+    const dd = document.getElementById('navActionDropdown');
+    const toggle = document.getElementById('btnActionMenuToggle');
+    if (!dd) return;
+    const nextOpen = !dd.classList.contains('open');
+    dd.classList.toggle('open', nextOpen);
+    if (toggle) toggle.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+}
+window.toggleActionMenuDropdown = toggleActionMenuDropdown;
+
+function applyAdminActionTabVisibility() {
+    const adminActive = typeof isAdmin === 'function' && isAdmin();
+    const actionNav = document.getElementById('navActionDropdown');
+    if (actionNav) {
+        actionNav.style.display = adminActive ? '' : 'none';
+    }
+    const exportBtn = document.getElementById('btnExportFullBackup');
+    if (exportBtn) {
+        exportBtn.style.display = adminActive ? '' : 'none';
+    }
+    const importBtn = document.getElementById('btnImportFullBackup');
+    if (importBtn) {
+        importBtn.style.display = adminActive ? '' : 'none';
+    }
+    const onlineSection = document.getElementById('page-online-users');
+    if (onlineSection && !adminActive) {
+        onlineSection.classList.remove('active');
+        onlineSection.style.display = 'none';
+    } else if (onlineSection && adminActive) {
+        onlineSection.style.display = '';
+    }
+}
+window.applyAdminActionTabVisibility = applyAdminActionTabVisibility;
+
+function formatRelativeTime(ts) {
+    const t = Number(ts || 0);
+    if (!t) return '—';
+    const diffSec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (diffSec < 45) return 'Just now';
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}m ago`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}h ago`;
+    return new Date(t).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function formatShortClockTime(ts) {
+    const t = Number(ts || 0);
+    if (!t) return '—';
+    return new Date(t).toLocaleString('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+async function sendPresenceHeartbeat(action = 'heartbeat') {
+    const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+    if (!u || !u.username) return;
+    if (typeof fetch !== 'function' || !window.location || !window.location.protocol.startsWith('http')) return;
+    const origin = (typeof getAppOrigin === 'function') ? getAppOrigin() : '';
+    const endpoint = (origin || '') + '/api/presence?_ts=' + Date.now();
+    try {
+        await fetch(endpoint, {
+            method: 'POST',
+            cache: 'no-store',
+            keepalive: action === 'logout',
+            headers: getAuthApiHeaders(),
+            body: JSON.stringify({
+                action,
+                loginAt: mdsjPresenceLoginAt,
+                user: {
+                    id: u.id || u.username,
+                    username: u.username,
+                    displayName: u.displayName || u.username,
+                    email: u.email || '',
+                    role: u.role || 'User',
+                    department: u.department || ''
+                }
+            })
+        });
+    } catch (e) {}
+}
+
+function notifyPresenceLogout() {
+    sendPresenceHeartbeat('logout');
+    if (mdsjPresenceHeartbeatTimer) {
+        clearInterval(mdsjPresenceHeartbeatTimer);
+        mdsjPresenceHeartbeatTimer = null;
+    }
+    if (mdsjNotificationPollTimer) {
+        clearInterval(mdsjNotificationPollTimer);
+        mdsjNotificationPollTimer = null;
+    }
+    if (mdsjOnlineUsersRefreshTimer) {
+        clearInterval(mdsjOnlineUsersRefreshTimer);
+        mdsjOnlineUsersRefreshTimer = null;
+    }
+}
+window.notifyPresenceLogout = notifyPresenceLogout;
+
+function updateNotificationBadges(unreadCount) {
+    const count = Number(unreadCount || 0);
+    const desktopBadge = document.getElementById('notificationUnreadBadge');
+    const mobileBadge = document.getElementById('mobileNotificationUnreadBadge');
+    const panelCount = document.getElementById('notificationPanelCount');
+    [desktopBadge, mobileBadge].forEach(el => {
+        if (!el) return;
+        if (count > 0) {
+            el.textContent = count > 99 ? '99+' : String(count);
+            el.style.display = 'inline-block';
+        } else {
+            el.style.display = 'none';
+        }
+    });
+    if (panelCount) {
+        if (count > 0) {
+            panelCount.textContent = String(count);
+            panelCount.style.display = 'inline-block';
+        } else {
+            panelCount.style.display = 'none';
+        }
+    }
+}
+
+function renderNotificationDropdownList() {
+    const listEl = document.getElementById('notificationDropdownList');
+    if (!listEl) return;
+    if (!Array.isArray(mdsjNotificationsList) || mdsjNotificationsList.length === 0) {
+        listEl.innerHTML = `
+            <div class="notif-empty-state">
+                <i class="far fa-bell-slash"></i>
+                <p>No notifications yet</p>
+            </div>`;
+        return;
+    }
+
+    listEl.innerHTML = mdsjNotificationsList.map(n => {
+        const typeKey = ['info', 'reminder', 'urgent'].includes(String(n.type || '').toLowerCase())
+            ? String(n.type).toLowerCase()
+            : 'info';
+        const typeLabel = typeKey === 'urgent' ? 'Urgent' : (typeKey === 'reminder' ? 'Reminder' : 'Info');
+        const readCls = n.isRead ? 'read' : 'unread';
+        return `
+            <div class="notif-item ${readCls}" onclick="markNotificationRead('${escapeHtml(n.id)}')">
+                <div class="notif-item-top">
+                    <span class="notif-type-badge ${typeKey}">${typeLabel}</span>
+                    <span class="notif-item-time">${escapeHtml(formatRelativeTime(n.createdAt))}</span>
+                </div>
+                <div class="notif-item-title">
+                    ${!n.isRead ? '<span class="notif-unread-dot" title="Unread"></span>' : ''}
+                    <span>${escapeHtml(n.title)}</span>
+                </div>
+                <div class="notif-item-body">${escapeHtml(n.message)}</div>
+                <div class="notif-item-meta">From: ${escapeHtml(n.senderName || 'Administration')}</div>
+            </div>`;
+    }).join('');
+}
+
+async function fetchMyNotifications(options = {}) {
+    const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+    if (!u || !u.username) return;
+    if (typeof fetch !== 'function' || !window.location || !window.location.protocol.startsWith('http')) return;
+
+    const origin = (typeof getAppOrigin === 'function') ? getAppOrigin() : '';
+    const endpoint = (origin || '') + '/api/notifications?_ts=' + Date.now();
+    try {
+        const resp = await fetch(endpoint, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: getAuthApiHeaders()
+        });
+        if (!resp.ok) return;
+        const data = await resp.json();
+        if (!data || !data.ok) return;
+
+        const incoming = Array.isArray(data.notifications) ? data.notifications : [];
+        const newUnreads = incoming.filter(n => !n.isRead && !mdsjKnownUnreadIds.has(n.id));
+        if (mdsjNotificationsInitialized && newUnreads.length > 0 && typeof showToast === 'function' && !options.silent) {
+            const latest = newUnreads[0];
+            showToast(`New notification: ${latest.title}`, latest.type === 'urgent' ? 'warning' : 'info');
+        }
+        mdsjNotificationsList = incoming;
+        mdsjKnownUnreadIds = new Set(incoming.filter(n => !n.isRead).map(n => n.id));
+        mdsjNotificationsInitialized = true;
+
+        updateNotificationBadges(data.unreadCount || 0);
+        renderNotificationDropdownList();
+    } catch (e) {}
+}
+window.fetchMyNotifications = fetchMyNotifications;
+
+function toggleNotificationDropdown(event) {
+    if (event) {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+    }
+    const panel = document.getElementById('notificationDropdownPanel');
+    const btn = document.getElementById('notificationBellBtn');
+    if (!panel) return;
+    const isOpen = panel.classList.contains('open');
+    if (!isOpen) {
+        try { if (typeof closeUserProfileDropdown === 'function') closeUserProfileDropdown(); } catch (e) {}
+        panel.classList.add('open');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+        fetchMyNotifications({ silent: true });
+    } else {
+        panel.classList.remove('open');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
+    }
+}
+window.toggleNotificationDropdown = toggleNotificationDropdown;
+
+async function markNotificationRead(notifId) {
+    if (!notifId) return;
+    const target = mdsjNotificationsList.find(n => n.id === notifId);
+    if (target && !target.isRead) {
+        target.isRead = true;
+        target.readAt = Date.now();
+        updateNotificationBadges(mdsjNotificationsList.filter(n => !n.isRead).length);
+        renderNotificationDropdownList();
+    }
+    try {
+        const origin = (typeof getAppOrigin === 'function') ? getAppOrigin() : '';
+        await fetch((origin || '') + '/api/notifications', {
+            method: 'PATCH',
+            cache: 'no-store',
+            headers: getAuthApiHeaders(),
+            body: JSON.stringify({ action: 'mark_read', id: notifId })
+        });
+    } catch (e) {}
+}
+window.markNotificationRead = markNotificationRead;
+
+async function markAllNotificationsRead() {
+    const hasUnread = mdsjNotificationsList.some(n => !n.isRead);
+    if (!hasUnread) return;
+    mdsjNotificationsList = mdsjNotificationsList.map(n => ({ ...n, isRead: true, readAt: n.readAt || Date.now() }));
+    updateNotificationBadges(0);
+    renderNotificationDropdownList();
+    try {
+        const origin = (typeof getAppOrigin === 'function') ? getAppOrigin() : '';
+        await fetch((origin || '') + '/api/notifications', {
+            method: 'PATCH',
+            cache: 'no-store',
+            headers: getAuthApiHeaders(),
+            body: JSON.stringify({ action: 'mark_all_read' })
+        });
+        if (typeof showToast === 'function') showToast('All notifications marked as read.', 'success');
+    } catch (e) {}
+}
+window.markAllNotificationsRead = markAllNotificationsRead;
+
+function initNotificationsAndPresence() {
+    const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+    if (!u || !u.username) return;
+    mdsjPresenceLoginAt = mdsjPresenceLoginAt || Date.now();
+    applyAdminActionTabVisibility();
+
+    sendPresenceHeartbeat('heartbeat');
+    fetchMyNotifications({ silent: true });
+
+    if (!mdsjPresenceHeartbeatTimer) {
+        mdsjPresenceHeartbeatTimer = setInterval(() => {
+            if (document.visibilityState === 'visible') {
+                sendPresenceHeartbeat('heartbeat');
+            }
+        }, 45000);
+    }
+
+    if (!mdsjNotificationPollTimer) {
+        mdsjNotificationPollTimer = setInterval(() => {
+            fetchMyNotifications();
+        }, 8000);
+    }
+
+    if (!window._mdsjNotifGlobalListenersBound) {
+        window._mdsjNotifGlobalListenersBound = true;
+        document.addEventListener('click', (e) => {
+            const wrap = document.getElementById('notificationBellWrap');
+            const mobBtn = document.getElementById('mobileNotificationBellBtn');
+            const panel = document.getElementById('notificationDropdownPanel');
+            if (panel && panel.classList.contains('open')) {
+                const insideWrap = wrap && wrap.contains(e.target);
+                const insideMob = mobBtn && mobBtn.contains(e.target);
+                if (!insideWrap && !insideMob) {
+                    panel.classList.remove('open');
+                    const btn = document.getElementById('notificationBellBtn');
+                    if (btn) btn.setAttribute('aria-expanded', 'false');
+                }
+            }
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && getCurrentUser()) {
+                sendPresenceHeartbeat('heartbeat');
+                fetchMyNotifications();
+            }
+        });
+        window.addEventListener('beforeunload', () => {
+            if (getCurrentUser()) sendPresenceHeartbeat('logout');
+        });
+    }
+}
+window.initNotificationsAndPresence = initNotificationsAndPresence;
+
+// ======================== ADMIN ONLINE USERS SUB-TAB & COMPOSER ========================
+
+function updateComposerSelectedBadge() {
+    const badge = document.getElementById('composerSelectedCountBadge');
+    if (badge) {
+        badge.textContent = `${mdsjSelectedOnlineRecipients.size} selected`;
+    }
+    const selectAllCb = document.getElementById('onlineSelectAllCheckbox');
+    if (selectAllCb && mdsjOnlineUsersCache.length > 0) {
+        const allSelected = mdsjOnlineUsersCache.every(u => mdsjSelectedOnlineRecipients.has(String(u.username || u.userId).toLowerCase()));
+        selectAllCb.checked = allSelected;
+    } else if (selectAllCb) {
+        selectAllCb.checked = false;
+    }
+}
+
+function toggleOnlineRecipientSelection(userKey, checked) {
+    const key = String(userKey || '').trim().toLowerCase();
+    if (!key) return;
+    if (checked) mdsjSelectedOnlineRecipients.add(key);
+    else mdsjSelectedOnlineRecipients.delete(key);
+    updateComposerSelectedBadge();
+}
+window.toggleOnlineRecipientSelection = toggleOnlineRecipientSelection;
+
+function toggleSelectAllOnlineUsers(checked) {
+    if (typeof isAdmin !== 'function' || !isAdmin()) return;
+    if (checked) {
+        mdsjOnlineUsersCache.forEach(u => {
+            const key = String(u.username || u.userId || '').trim().toLowerCase();
+            if (key) mdsjSelectedOnlineRecipients.add(key);
+        });
+    } else {
+        mdsjSelectedOnlineRecipients.clear();
+    }
+    renderOnlineUsersList();
+}
+window.toggleSelectAllOnlineUsers = toggleSelectAllOnlineUsers;
+
+function renderOnlineUsersList() {
+    const tbody = document.getElementById('onlineUsersTableBody');
+    const countText = document.getElementById('onlineUsersCountText');
+    if (!tbody) return;
+
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:28px; color:#dc2626; font-weight:600;">Access Restricted: Administrator account required.</td></tr>`;
+        return;
+    }
+
+    const q = String(document.getElementById('onlineUsersSearchInput')?.value || '').trim().toLowerCase();
+    const filtered = mdsjOnlineUsersCache.filter(u => {
+        if (!q) return true;
+        return [u.displayName, u.username, u.email, u.role, u.department].some(v => String(v || '').toLowerCase().includes(q));
+    });
+
+    if (countText) {
+        countText.textContent = `${mdsjOnlineUsersCache.length} Online`;
+    }
+
+    if (filtered.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="6" style="text-align:center; padding:34px 16px; color:#64748b;">
+                    <i class="fas fa-user-clock" style="font-size:1.6rem; color:#cbd5e1; display:block; margin-bottom:8px;"></i>
+                    ${q ? 'No matching online users found.' : 'No users currently online'}
+                </td>
+            </tr>`;
+        updateComposerSelectedBadge();
+        return;
+    }
+
+    tbody.innerHTML = filtered.map(u => {
+        const key = String(u.username || u.userId || '').trim().toLowerCase();
+        const isChecked = mdsjSelectedOnlineRecipients.has(key);
+        const emailMissing = !u.email;
+        return `
+            <tr>
+                <td style="text-align:center;">
+                    <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleOnlineRecipientSelection('${escapeHtml(key)}', this.checked)" aria-label="Select ${escapeHtml(u.displayName || u.username)}">
+                </td>
+                <td>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <span class="online-status-pill"><span class="online-status-pill-dot"></span> Online</span>
+                        <div>
+                            <div style="font-weight:700; color:#0f172a; font-size:0.86rem;">${escapeHtml(u.displayName || u.username)}</div>
+                            <div style="font-size:0.74rem; color:#64748b;">@${escapeHtml(u.username)}</div>
+                        </div>
+                    </div>
+                </td>
+                <td style="font-size:0.82rem; color:${emailMissing ? '#b45309' : '#1e293b'};">
+                    ${emailMissing ? '<i class="fas fa-exclamation-triangle"></i> No email' : escapeHtml(u.email)}
+                </td>
+                <td><span class="status-badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.74rem; font-weight:600; padding:3px 8px;">${escapeHtml(u.role || 'User')}</span></td>
+                <td style="font-size:0.8rem; color:#475569;">${escapeHtml(formatShortClockTime(u.loginAt))}</td>
+                <td style="font-size:0.8rem; color:#15803d; font-weight:600;">${escapeHtml(formatRelativeTime(u.lastActiveAt))}</td>
+            </tr>`;
+    }).join('');
+
+    updateComposerSelectedBadge();
+}
+window.renderOnlineUsersList = renderOnlineUsersList;
+
+async function fetchOnlineUsers(options = {}) {
+    if (typeof isAdmin !== 'function' || !isAdmin()) return;
+    const btn = document.getElementById('btnRefreshOnlineUsers');
+    if (options.manual && btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Refreshing...';
+    }
+    try {
+        const origin = (typeof getAppOrigin === 'function') ? getAppOrigin() : '';
+        const resp = await fetch((origin || '') + '/api/presence?_ts=' + Date.now(), {
+            method: 'GET',
+            cache: 'no-store',
+            headers: getAuthApiHeaders()
+        });
+        const data = await resp.json();
+        if (resp.ok && data && data.ok) {
+            mdsjOnlineUsersCache = Array.isArray(data.users) ? data.users : [];
+            renderOnlineUsersList();
+        } else if (options.manual && typeof showToast === 'function') {
+            showToast((data && data.error) || 'Failed to load online users.', 'error');
+        }
+    } catch (e) {
+        if (options.manual && typeof showToast === 'function') {
+            showToast('Network error loading online users.', 'error');
+        }
+    } finally {
+        if (options.manual && btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-sync-alt"></i> Refresh';
+        }
+    }
+}
+window.fetchOnlineUsers = fetchOnlineUsers;
+
+function refreshOnlineUsersPage() {
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        navigateTo('dashboard');
+        return;
+    }
+    sendPresenceHeartbeat('heartbeat').then(() => fetchOnlineUsers());
+    if (!mdsjOnlineUsersRefreshTimer) {
+        mdsjOnlineUsersRefreshTimer = setInterval(() => {
+            const pageEl = document.getElementById('page-online-users');
+            if (pageEl && pageEl.classList.contains('active') && isAdmin()) {
+                fetchOnlineUsers();
+            }
+        }, 10000);
+    }
+}
+window.refreshOnlineUsersPage = refreshOnlineUsersPage;
+
+async function submitAdminNotification(event) {
+    if (event) event.preventDefault();
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        if (typeof showToast === 'function') showToast('Access Restricted: Admin role required.', 'error');
+        return;
+    }
+
+    const titleEl = document.getElementById('notifTitleInput');
+    const typeEl = document.getElementById('notifTypeSelect');
+    const msgEl = document.getElementById('notifMessageInput');
+    const btn = document.getElementById('btnSendAdminNotification');
+    const feedbackEl = document.getElementById('notifComposerFeedback');
+
+    const title = String(titleEl?.value || '').trim();
+    const type = String(typeEl?.value || 'info').trim();
+    const message = String(msgEl?.value || '').trim();
+
+    const selectedRecipients = mdsjOnlineUsersCache.filter(u =>
+        mdsjSelectedOnlineRecipients.has(String(u.username || u.userId || '').trim().toLowerCase())
+    );
+
+    if (selectedRecipients.length === 0) {
+        if (typeof showToast === 'function') showToast('Please select at least one online user recipient.', 'warning');
+        return;
+    }
+    if (!title || !message) {
+        if (typeof showToast === 'function') showToast('Please enter both a Title and Message.', 'warning');
+        return;
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Sending In-App & Email...';
+    }
+    if (feedbackEl) feedbackEl.style.display = 'none';
+
+    try {
+        const origin = (typeof getAppOrigin === 'function') ? getAppOrigin() : '';
+        const resp = await fetch((origin || '') + '/api/notifications', {
+            method: 'POST',
+            cache: 'no-store',
+            headers: getAuthApiHeaders(),
+            body: JSON.stringify({
+                title,
+                message,
+                type,
+                recipients: selectedRecipients
+            })
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data || !data.ok) {
+            throw new Error((data && data.error) || 'Failed to send notification.');
+        }
+
+        const es = data.emailSummary || {};
+        const sentCount = Number(es.sentCount || 0);
+        const failedCount = Number(es.failedCount || 0);
+        const skippedCount = Number(es.skippedCount || 0);
+
+        let summaryMsg = `Notification sent in-app to ${data.createdCount} user(s) and emailed to ${sentCount} user(s).`;
+        if (failedCount > 0 || skippedCount > 0) {
+            summaryMsg += ` (${failedCount} email failed, ${skippedCount} missing/skipped email)`;
+        }
+
+        if (feedbackEl) {
+            feedbackEl.style.display = 'block';
+            feedbackEl.style.background = (failedCount > 0) ? '#fef3c7' : '#dcfce7';
+            feedbackEl.style.color = (failedCount > 0) ? '#92400e' : '#15803d';
+            feedbackEl.style.border = (failedCount > 0) ? '1px solid #fde68a' : '1px solid #bbf7d0';
+            feedbackEl.textContent = summaryMsg;
+        }
+        if (typeof showToast === 'function') {
+            showToast(summaryMsg, failedCount > 0 ? 'warning' : 'success');
+        }
+
+        if (titleEl) titleEl.value = '';
+        if (msgEl) msgEl.value = '';
+        fetchMyNotifications({ silent: true });
+    } catch (err) {
+        if (feedbackEl) {
+            feedbackEl.style.display = 'block';
+            feedbackEl.style.background = '#fee2e2';
+            feedbackEl.style.color = '#b91c1c';
+            feedbackEl.style.border = '1px solid #fecaca';
+            feedbackEl.textContent = err.message || 'Failed to send notification.';
+        }
+        if (typeof showToast === 'function') showToast(err.message || 'Failed to send notification.', 'error');
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fas fa-paper-plane"></i> Send In-App &amp; Email Notification';
+        }
+    }
+}
+window.submitAdminNotification = submitAdminNotification;

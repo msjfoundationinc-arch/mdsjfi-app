@@ -2,6 +2,8 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const sendAlertHandler = require('./api/send-alert.js');
+const presenceHandler = require('./api/presence.js');
+const notificationsHandler = require('./api/notifications.js');
 let studentPhotoHandler = null;
 (async () => {
     try {
@@ -73,6 +75,20 @@ const server = http.createServer(async (req, res) => {
     // API Routes
     if (pathname === '/api/send-alert' || pathname === '/api/send-email') {
         return sendAlertHandler(req, res);
+    }
+
+    if (pathname === '/api/presence') {
+        if (!req.query) {
+            req.query = Object.fromEntries(url.searchParams.entries());
+        }
+        return presenceHandler(req, res);
+    }
+
+    if (pathname === '/api/notifications') {
+        if (!req.query) {
+            req.query = Object.fromEntries(url.searchParams.entries());
+        }
+        return notificationsHandler(req, res);
     }
 
     if (pathname === '/api/student-photo' || pathname.startsWith('/api/student-photo/')) {

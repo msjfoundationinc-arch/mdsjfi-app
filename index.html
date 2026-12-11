@@ -42,9 +42,9 @@
     <link rel="icon" type="image/png" sizes="48x48" href="favicon-48x48.png?v=20261121_10">
     <link rel="shortcut icon" href="favicon.ico?v=20261121_10">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=20261121_10">
-    <link rel="manifest" href="manifest.json?v=20261211_03">
+    <link rel="manifest" href="manifest.json?v=20261211_04">
     <meta name="theme-color" content="#0b2545">
-    <link rel="stylesheet" href="styles.css?v=20261211_03">
+    <link rel="stylesheet" href="styles.css?v=20261211_04">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Montserrat:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
@@ -105,12 +105,12 @@
     })();
     </script>
     <!-- Philippine Geographic Dataset & Official Imported Student Matrix -->
-    <script src="ph-geo-data.js?v=20261211_03"></script>
-    <script src="imported-students-data.js?v=20261211_03"></script>
+    <script src="ph-geo-data.js?v=20261211_04"></script>
+    <script src="imported-students-data.js?v=20261211_04"></script>
     <!-- Offline Pure JS QR Code Engine -->
-    <script src="qrcode.js?v=20261211_03"></script>
+    <script src="qrcode.js?v=20261211_04"></script>
     <!-- Cash Flow Official Data Journal -->
-    <script src="cashflow_data.js?v=20261211_03"></script>
+    <script src="cashflow_data.js?v=20261211_04"></script>
     <script>
     // ---- FORCE-SEED: Always ensure latest official data is in localStorage ----
     try {
@@ -1432,6 +1432,12 @@
             }
 
             try {
+                if (typeof window.notifyPresenceLogout === "function") {
+                    window.notifyPresenceLogout();
+                }
+            } catch(e) {}
+
+            try {
                 sessionStorage.removeItem("mdsj_session");
                 localStorage.removeItem("mdsj_session");
                 sessionStorage.removeItem("mdsj_user");
@@ -2181,6 +2187,20 @@
                 <i class="fas fa-archive"></i>
                 <span>Archived</span>
             </a>
+            <!-- Action Tab (Admin Only) -->
+            <div class="nav-dropdown" id="navActionDropdown" data-admin-only="true" style="display:none;">
+                <button type="button" class="nav-item nav-dropdown-toggle" id="btnActionMenuToggle" aria-expanded="false" title="Action" onclick="toggleActionMenuDropdown(event)">
+                    <i class="fas fa-bolt"></i>
+                    <span>Action</span>
+                    <i class="fas fa-chevron-down nav-dropdown-arrow"></i>
+                </button>
+                <div class="nav-dropdown-menu" id="actionMenuDropdown">
+                    <a href="javascript:void(0)" class="nav-subitem" id="navOnlineUsersSubtab" data-page="online-users" onclick="navigateTo('online-users')" title="Online Users">
+                        <i class="fas fa-circle" style="font-size:0.55rem; color:#22c55e;"></i>
+                        <span>Online Users</span>
+                    </a>
+                </div>
+            </div>
         </nav>
     </aside>
 
@@ -2193,6 +2213,10 @@
         </button>
         <img src="school-logo.png" alt="Logo" class="mobile-logo" onclick="navigateToDashboardFromLogo()" style="cursor: pointer;" title="Return to General Dashboard">
         <h1>MDSJ Student DB</h1>
+        <button type="button" class="notif-bell-btn mobile-notif-btn" id="mobileNotificationBellBtn" onclick="toggleNotificationDropdown(event)" title="Notifications" aria-label="Notifications">
+            <i class="fas fa-bell"></i>
+            <span class="notif-unread-badge" id="mobileNotificationUnreadBadge" style="display:none;">0</span>
+        </button>
         <div class="mobile-user-trigger" onclick="toggleUserProfileDropdown(event)" title="User Profile &amp; Account Settings">
             <div class="avatar-chip-photo-wrap" id="mobileHeaderAvatarWrap" style="width:34px; height:34px;">
                 <img src="president-avatar.jpg" alt="Profile" class="avatar-chip-img" id="mobileHeaderUserAvatarImg">
@@ -2232,6 +2256,32 @@
                         <i class="far fa-clock"></i>
                         <span id="currentTime">--:--:-- --</span>
                         <span class="live-indicator-dot" title="Live Clock"></span>
+                    </div>
+                </div>
+
+                <!-- Global Notification Bell & Dropdown (Visible to All Logged-in Accounts) -->
+                <div class="notif-bell-wrap" id="notificationBellWrap">
+                    <button type="button" class="notif-bell-btn" id="notificationBellBtn" onclick="toggleNotificationDropdown(event)" aria-expanded="false" aria-haspopup="true" title="Notifications">
+                        <i class="fas fa-bell"></i>
+                        <span class="notif-unread-badge" id="notificationUnreadBadge" style="display:none;">0</span>
+                    </button>
+                    <div class="notif-dropdown-panel" id="notificationDropdownPanel" role="menu" onclick="event.stopPropagation()">
+                        <div class="notif-panel-header">
+                            <div class="notif-panel-title-wrap">
+                                <i class="fas fa-bell" style="color:#2563eb;"></i>
+                                <span>Notifications</span>
+                                <span class="notif-panel-count" id="notificationPanelCount" style="display:none;">0</span>
+                            </div>
+                            <button type="button" class="notif-mark-all-btn" id="btnMarkAllNotificationsRead" onclick="markAllNotificationsRead()">
+                                <i class="fas fa-check-double"></i> Mark all as read
+                            </button>
+                        </div>
+                        <div class="notif-panel-body" id="notificationDropdownList">
+                            <div class="notif-empty-state">
+                                <i class="far fa-bell-slash"></i>
+                                <p>No notifications yet</p>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -2305,14 +2355,14 @@
                                     <span class="theme-slider"></span>
                                 </label>
                             </div>
-                            <button type="button" class="up-dropdown-item" onclick="exportFullSystemBackup(); closeUserProfileDropdown();" title="Download full JSON backup of all local records, photos, and settings">
+                            <button type="button" class="up-dropdown-item" id="btnExportFullBackup" data-admin-only="true" style="display:none;" onclick="exportFullSystemBackup(); closeUserProfileDropdown();" title="Download full JSON backup of all local records, photos, and settings">
                                 <div class="up-item-left">
                                     <div class="up-item-icon"><i class="fas fa-download" style="color:#0284c7;"></i></div>
                                     <div class="up-item-label">Export Full Backup (.json)</div>
                                 </div>
                                 <i class="fas fa-chevron-right" style="font-size:0.7rem; color:#94a3b8;"></i>
                             </button>
-                            <button type="button" class="up-dropdown-item" onclick="triggerImportFullSystemBackup(); closeUserProfileDropdown();" title="Restore records from a saved JSON backup and sync to cloud">
+                            <button type="button" class="up-dropdown-item" id="btnImportFullBackup" data-admin-only="true" style="display:none;" onclick="triggerImportFullSystemBackup(); closeUserProfileDropdown();" title="Restore records from a saved JSON backup and sync to cloud">
                                 <div class="up-item-left">
                                     <div class="up-item-icon"><i class="fas fa-upload" style="color:#059669;"></i></div>
                                     <div class="up-item-label">Import / Restore Backup</div>
@@ -7050,6 +7100,105 @@
                 </div>
             </div>
         </section>
+
+        <!-- ==================== ACTION > ONLINE USERS PAGE (ADMIN ONLY) ==================== -->
+        <section class="page" id="page-online-users" data-admin-only="true">
+            <div class="page-header">
+                <div>
+                    <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px; flex-wrap:wrap;">
+                        <span style="display:inline-flex; align-items:center; gap:6px; background:#eff6ff; color:#1d4ed8; border:1px solid #bfdbfe; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:700;">
+                            <i class="fas fa-bolt"></i> Action &rsaquo; Online Users
+                        </span>
+                        <span id="onlineUsersCountBadge" style="display:inline-flex; align-items:center; gap:6px; background:#dcfce7; color:#15803d; border:1px solid #bbf7d0; padding:3px 10px; border-radius:999px; font-size:0.74rem; font-weight:700;">
+                            <span style="width:7px; height:7px; border-radius:50%; background:#16a34a;"></span>
+                            <span id="onlineUsersCountText">0 Online</span>
+                        </span>
+                    </div>
+                    <h1 class="page-title">Online Users &amp; Notifications</h1>
+                    <p class="page-desc">View currently active users and send instant in-app and email notifications.</p>
+                </div>
+                <div class="page-actions">
+                    <button type="button" class="btn-secondary" id="btnRefreshOnlineUsers" onclick="fetchOnlineUsers({ manual: true })">
+                        <i class="fas fa-sync-alt"></i> Refresh
+                    </button>
+                </div>
+            </div>
+
+            <div class="online-users-layout" id="onlineUsersAdminContainer">
+                <!-- Left / Top: Active Online Users List -->
+                <div class="online-users-card">
+                    <div class="online-users-toolbar">
+                        <div class="online-users-search-wrap">
+                            <i class="fas fa-search"></i>
+                            <input type="text" id="onlineUsersSearchInput" placeholder="Search online users by name, username, email, or role..." oninput="renderOnlineUsersList()">
+                        </div>
+                        <label class="online-select-all-label">
+                            <input type="checkbox" id="onlineSelectAllCheckbox" onchange="toggleSelectAllOnlineUsers(this.checked)">
+                            <span>Select All Online Users</span>
+                        </label>
+                    </div>
+                    <div class="table-container" style="margin-top:12px;">
+                        <table class="data-table" id="onlineUsersTable">
+                            <thead>
+                                <tr>
+                                    <th style="width:42px; text-align:center;">Select</th>
+                                    <th>User</th>
+                                    <th>Email Address</th>
+                                    <th>Role</th>
+                                    <th>Login Time</th>
+                                    <th>Last Active</th>
+                                </tr>
+                            </thead>
+                            <tbody id="onlineUsersTableBody">
+                                <tr>
+                                    <td colspan="6" style="text-align:center; padding:32px; color:#64748b;">
+                                        <i class="fas fa-spinner fa-spin" style="margin-right:6px;"></i> Loading online users...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right / Bottom: Notification Composer -->
+                <div class="online-composer-card">
+                    <div class="online-composer-header">
+                        <h3 style="margin:0; font-size:1.02rem; font-weight:700; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                            <i class="fas fa-paper-plane" style="color:#2563eb;"></i> Send Notification (In-App + Email)
+                        </h3>
+                        <span id="composerSelectedCountBadge" class="composer-selected-badge">0 selected</span>
+                    </div>
+                    <form id="adminNotificationComposerForm" onsubmit="submitAdminNotification(event)" style="display:flex; flex-direction:column; gap:12px; margin-top:14px;">
+                        <div>
+                            <label for="notifTitleInput" style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:5px;">
+                                Title <span style="color:#dc2626;">*</span>
+                            </label>
+                            <input type="text" id="notifTitleInput" required maxlength="140" placeholder="e.g., Urgent Faculty Meeting at 2:00 PM" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem;">
+                        </div>
+                        <div>
+                            <label for="notifTypeSelect" style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:5px;">
+                                Type / Priority
+                            </label>
+                            <select id="notifTypeSelect" style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; background:#fff;">
+                                <option value="info">Info (General Notice)</option>
+                                <option value="reminder">Reminder (Action Needed)</option>
+                                <option value="urgent">Urgent (High Priority)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="notifMessageInput" style="display:block; font-size:0.82rem; font-weight:700; color:#334155; margin-bottom:5px;">
+                                Message <span style="color:#dc2626;">*</span>
+                            </label>
+                            <textarea id="notifMessageInput" rows="5" required maxlength="2000" placeholder="Write the notification message to deliver in-app and via email..." style="width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:0.9rem; resize:vertical;"></textarea>
+                        </div>
+                        <div id="notifComposerFeedback" style="display:none; padding:10px 12px; border-radius:8px; font-size:0.82rem; font-weight:600;"></div>
+                        <button type="submit" id="btnSendAdminNotification" class="btn-primary" style="width:100%; justify-content:center; padding:11px 16px; font-size:0.92rem;">
+                            <i class="fas fa-paper-plane"></i> Send In-App &amp; Email Notification
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </section>
     </main>
 
     <!-- ==================== USER PROFILE DETAILS MODAL (MY PROFILE) ==================== -->
@@ -9349,14 +9498,14 @@
 
 
     <!-- Local Chart.js & SheetJS for 100% Offline Capability -->
-    <script src="chart.umd.min.js?v=20261211_03"></script>
-    <script src="xlsx.full.min.js?v=20261211_03"></script>
+    <script src="chart.umd.min.js?v=20261211_04"></script>
+    <script src="xlsx.full.min.js?v=20261211_04"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <!-- Webcam Facial Recognition & Biometric Attendance Engine -->
-    <script src="face-recognition.js?v=20261211_03"></script>
-    <script src="face-recognition-test.js?v=20261211_03"></script>
+    <script src="face-recognition.js?v=20261211_04"></script>
+    <script src="face-recognition-test.js?v=20261211_04"></script>
     <!-- Core App Logic -->
-    <script src="app.js?v=20261211_03"></script>
+    <script src="app.js?v=20261211_04"></script>
 </body>
 </html>
 
