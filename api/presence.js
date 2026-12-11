@@ -13,7 +13,7 @@ const {
 const { getCallerFromRequest, isAdminCaller } = require('./_auth');
 
 const REDIS_PRESENCE_KEY = 'mdsjfi:online-users';
-const ONLINE_TTL_MS = 3 * 60 * 1000; // 3 minutes of inactivity marks user offline
+const ONLINE_TTL_MS = 5 * 60 * 1000; // 5 minutes of inactivity marks user offline
 
 const memoryPresence = new Map();
 

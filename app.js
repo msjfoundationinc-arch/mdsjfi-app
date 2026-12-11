@@ -16084,7 +16084,7 @@ function handleSaveTeacherDetails(e) {
     }
 
     all[idx] = updatedEmp;
-    savePayrollEmployees(all);
+    savePayrollEmployees(all, { immediate: true });
     activeTeacherProfileEmp = updatedEmp;
 
     // Sync active session & top/sidebar header if logged in as this employee
@@ -16497,7 +16497,7 @@ function saveTeacherPhotoModal() {
     emp.profileCustomized = true;
     
     try {
-        localStorage.setItem(PAYROLL_STORAGE_KEY, JSON.stringify(all));
+        savePayrollEmployees(all, { immediate: true });
     } catch(err) {
         console.error('Storage quota exceeded:', err);
         showToast('Storage quota exceeded. Please upload a smaller photo or clear cache.', 'error');
@@ -19080,10 +19080,10 @@ function initNotificationsAndPresence() {
 
     if (!mdsjPresenceHeartbeatTimer) {
         mdsjPresenceHeartbeatTimer = setInterval(() => {
-            if (document.visibilityState === 'visible') {
+            if (typeof getCurrentUser === 'function' && getCurrentUser()) {
                 sendPresenceHeartbeat('heartbeat');
             }
-        }, 45000);
+        }, 20000);
     }
 
     if (!mdsjNotificationPollTimer) {
@@ -19113,9 +19113,6 @@ function initNotificationsAndPresence() {
                 sendPresenceHeartbeat('heartbeat');
                 fetchMyNotifications();
             }
-        });
-        window.addEventListener('beforeunload', () => {
-            if (getCurrentUser()) sendPresenceHeartbeat('logout');
         });
     }
 }
@@ -19269,7 +19266,7 @@ function refreshOnlineUsersPage() {
             if (pageEl && pageEl.classList.contains('active') && isAdmin()) {
                 fetchOnlineUsers();
             }
-        }, 10000);
+        }, 5000);
     }
 }
 window.refreshOnlineUsersPage = refreshOnlineUsersPage;
