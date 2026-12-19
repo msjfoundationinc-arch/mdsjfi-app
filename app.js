@@ -514,6 +514,7 @@ function isRegistrar() {
 window.isRegistrar = isRegistrar;
 
 function isTeacher() {
+    if (typeof canCurrentUserEditAllTabs === 'function' && canCurrentUserEditAllTabs()) return false;
     const u = getCurrentUser();
     if (!u) return false;
     const un = (u.username || '').toLowerCase();
@@ -547,6 +548,8 @@ function isOwnTeacherProfile(emp) {
 window.isOwnTeacherProfile = isOwnTeacherProfile;
 
 function isAuditor() {
+    if (typeof canCurrentUserEditAllTabs === 'function' && canCurrentUserEditAllTabs()) return false;
+    if (typeof canCurrentUserViewAllTabs === 'function' && canCurrentUserViewAllTabs()) return true;
     const u = getCurrentUser();
     if (!u) return false;
     const un = (u.username || '').toLowerCase();
@@ -2505,6 +2508,79 @@ async function pullAppStateFromCloud(options = {}) {
                 }
             }
 
+            // Authoritative last-write-wins sync for payroll_exclusions (per-sheet removals without deleting employee DB)
+            const remoteExcl = collections.payroll_exclusions;
+            let localExcl = {};
+            try {
+                const rawEx = localStorage.getItem('mdsj_payroll_exclusions');
+                if (rawEx) localExcl = JSON.parse(rawEx) || {};
+            } catch (e) {}
+            const localExTs = Number(localTs.payroll_exclusions) || 0;
+            if (!remoteExcl || !remoteExcl.data || typeof remoteExcl.data !== 'object') {
+                if (Object.keys(localExcl).length > 0 && canTrustServerState) {
+                    pushBackQueue.push({ ck: 'payroll_exclusions', data: localExcl });
+                }
+            } else {
+                const remoteExTs = Number(remoteExcl.updatedAt) || 0;
+                if (remoteExTs > localExTs) {
+                    const nextExcl = (remoteExcl.data && typeof remoteExcl.data === 'object') ? remoteExcl.data : {};
+                    try { localStorage.setItem('mdsj_payroll_exclusions', JSON.stringify(nextExcl)); } catch (e) {}
+                    setCloudTimestamp('payroll_exclusions', remoteExTs);
+                    changedAny = true;
+                } else if (localExTs > remoteExTs) {
+                    pushBackQueue.push({ ck: 'payroll_exclusions', data: localExcl });
+                }
+            }
+
+            // Authoritative last-write-wins sync for payroll_sheets (clean per-sheet roster & custom title)
+            const remoteSheets = collections.payroll_sheets;
+            let localSheets = {};
+            try {
+                const rawSh = localStorage.getItem('mdsj_payroll_sheets');
+                if (rawSh) localSheets = JSON.parse(rawSh) || {};
+            } catch (e) {}
+            const localShTs = Number(localTs.payroll_sheets) || 0;
+            if (!remoteSheets || !remoteSheets.data || typeof remoteSheets.data !== 'object') {
+                if (Object.keys(localSheets).length > 0 && canTrustServerState) {
+                    pushBackQueue.push({ ck: 'payroll_sheets', data: localSheets });
+                }
+            } else {
+                const remoteShTs = Number(remoteSheets.updatedAt) || 0;
+                if (remoteShTs > localShTs) {
+                    const nextSheets = (remoteSheets.data && typeof remoteSheets.data === 'object') ? remoteSheets.data : {};
+                    try { localStorage.setItem('mdsj_payroll_sheets', JSON.stringify(nextSheets)); } catch (e) {}
+                    setCloudTimestamp('payroll_sheets', remoteShTs);
+                    changedAny = true;
+                } else if (localShTs > remoteShTs) {
+                    pushBackQueue.push({ ck: 'payroll_sheets', data: localSheets });
+                }
+            }
+
+            // Authoritative last-write-wins sync for user_grants (admin Action Grants per user)
+            const remoteGrants = collections.user_grants;
+            let localGrants = {};
+            try {
+                const rawGr = localStorage.getItem('mdsj_user_grants');
+                if (rawGr) localGrants = JSON.parse(rawGr) || {};
+            } catch (e) {}
+            const localGrTs = Number(localTs.user_grants) || 0;
+            if (!remoteGrants || !remoteGrants.data || typeof remoteGrants.data !== 'object') {
+                if (Object.keys(localGrants).length > 0 && canTrustServerState) {
+                    pushBackQueue.push({ ck: 'user_grants', data: localGrants });
+                }
+            } else {
+                const remoteGrTs = Number(remoteGrants.updatedAt) || 0;
+                if (remoteGrTs > localGrTs) {
+                    const nextGrants = (remoteGrants.data && typeof remoteGrants.data === 'object') ? remoteGrants.data : {};
+                    try { localStorage.setItem('mdsj_user_grants', JSON.stringify(nextGrants)); } catch (e) {}
+                    setCloudTimestamp('user_grants', remoteGrTs);
+                    changedAny = true;
+                    try { if (typeof applyUserActionGrantsUI === 'function') applyUserActionGrantsUI(); } catch (e) {}
+                } else if (localGrTs > remoteGrTs) {
+                    pushBackQueue.push({ ck: 'user_grants', data: localGrants });
+                }
+            }
+
             // Object map collections merged by key
             const mapCollections = [
                 { ck: 'user_passwords', lsKey: 'mdsj_user_passwords' }
@@ -2921,6 +2997,7 @@ function showApp(user) {
     try { updatePayrollArchivesBadge(); } catch (e) {}
     try { applyAuditorReadOnlyUI(); } catch (e) {}
     try { applyAdminActionTabVisibility(); } catch (e) {}
+    try { applyUserActionGrantsUI(); } catch (e) {}
     try { initNotificationsAndPresence(); } catch (e) {}
 
     // Restore current active page on refresh / F5 within active session
@@ -2966,7 +3043,7 @@ function navigateTo(pageId) {
 
     if (pageId === 'cashflow') pageId = 'cash-flow';
 
-    if (typeof isTeacher === 'function' && isTeacher()) {
+    if (typeof isTeacher === 'function' && isTeacher() && (typeof canCurrentUserShowHiddenTabs !== 'function' || !canCurrentUserShowHiddenTabs())) {
         const allowedTeacherPages = ['dashboard', 'students', 'clearance', 'teachers'];
         const isYearLevel = pageId.startsWith('grade');
         if (!allowedTeacherPages.includes(pageId) && !isYearLevel) {
@@ -3093,7 +3170,7 @@ function navigateTo(pageId) {
     else if (pageId === 'soa') refreshSOAPage();
     else if (pageId === 'cash-flow') refreshCashFlowPage();
     else if (pageId === 'clearance') refreshClearancePage();
-    else if (pageId === 'payroll') refreshPayrollPage();
+    else if (pageId === 'payroll') { resetPayrollActiveEntries(); refreshPayrollPage(); }
     else if (pageId === 'teachers') refreshTeachersPage();
     else if (pageId === 'face-recognition') refreshFaceRecognitionPage();
     else if (pageId === 'archive') refreshArchiveTable();
@@ -14003,13 +14080,293 @@ function updateEmployeeBonusRemarks(empId, value) {
     showToast(`Updated remarks for ${emp.name}.`, 'success');
 }
 
+const PAYROLL_EXCLUSIONS_KEY = 'mdsj_payroll_exclusions';
+const PAYROLL_SHEETS_KEY = 'mdsj_payroll_sheets';
+let payrollAddModalSelectedIds = new Set();
+let activePayrollSheetEmpIds = new Map();
+
+function resetPayrollActiveEntries() {
+    activePayrollSheetEmpIds = new Map();
+    payrollAddModalSelectedIds.clear();
+}
+window.resetPayrollActiveEntries = resetPayrollActiveEntries;
+
+function getDefaultPayrollTitle(cutoffVal) {
+    const c = String(cutoffVal || '15th').toLowerCase();
+    if (c === '30th') return '30th Day Payout (16th - 30th/31st)';
+    if (c === 'bonus') return 'Incentives / Bonus';
+    return '15th Day Payout (1st - 15th)';
+}
+
+function getPayrollSheetsMap() {
+    try {
+        const raw = localStorage.getItem(PAYROLL_SHEETS_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        }
+    } catch (e) {}
+    return {};
+}
+
+function savePayrollSheetsMap(mapObj, options = {}) {
+    try {
+        localStorage.setItem(PAYROLL_SHEETS_KEY, JSON.stringify(mapObj || {}));
+        if (typeof pushAppStateToCloud === 'function' && (!options || options.syncToCloud !== false)) {
+            pushAppStateToCloud('payroll_sheets', mapObj || {}, Boolean(options && options.immediate));
+        }
+    } catch (e) {
+        console.error('Error saving payroll sheets:', e);
+    }
+}
+
+function getPayrollSheetEntry(syVal, monthVal, cutoffVal) {
+    const map = getPayrollSheetsMap();
+    const key = getPayrollSheetKey(syVal, monthVal, cutoffVal);
+    const entry = map[key];
+    const memIds = activePayrollSheetEmpIds.get(key) || [];
+    if (entry && typeof entry === 'object') {
+        return {
+            title: typeof entry.title === 'string' && entry.title.trim() ? entry.title : getDefaultPayrollTitle(cutoffVal),
+            empIds: memIds
+        };
+    }
+    return {
+        title: getDefaultPayrollTitle(cutoffVal),
+        empIds: memIds
+    };
+}
+
+function isIncludedInPayrollSheet(empId, syVal, monthVal, cutoffVal) {
+    if (!empId) return false;
+    const entry = getPayrollSheetEntry(syVal, monthVal, cutoffVal);
+    return entry.empIds.includes(String(empId));
+}
+
+function syncPayrollTitleInput(syVal, monthVal, cutoffVal) {
+    const titleEl = document.getElementById('payrollSheetTitleInput');
+    if (!titleEl) return;
+    const c = cutoffVal || document.getElementById('payrollCutoffFilter')?.value || currentPayrollSubTab || '15th';
+    const entry = getPayrollSheetEntry(syVal, monthVal, c);
+    titleEl.value = entry.title || getDefaultPayrollTitle(c);
+}
+
+function getCurrentPayrollTitle() {
+    const titleEl = document.getElementById('payrollSheetTitleInput');
+    const val = String(titleEl?.value || '').trim();
+    if (val) return val;
+    const c = document.getElementById('payrollCutoffFilter')?.value || currentPayrollSubTab || '15th';
+    return getDefaultPayrollTitle(c);
+}
+
+function updatePayrollSheetTitle(value) {
+    const map = getPayrollSheetsMap();
+    const key = getPayrollSheetKey();
+    const prev = getPayrollSheetEntry();
+    map[key] = {
+        title: String(value || ''),
+        empIds: prev.empIds
+    };
+    savePayrollSheetsMap(map);
+}
+window.updatePayrollSheetTitle = updatePayrollSheetTitle;
+
+function openPayrollAddFacultyModal() {
+    if (guardAuditorReadOnly('adding faculty to payroll')) return;
+    if (typeof isTeacher === 'function' && isTeacher()) {
+        showToast('Access Restricted: Teachers cannot modify payroll sheets.', 'warning');
+        return;
+    }
+    payrollAddModalSelectedIds.clear();
+    const modal = document.getElementById('payrollAddFacultyModal');
+    const searchEl = document.getElementById('payrollAddFacultySearch');
+    const selectAllEl = document.getElementById('payrollAddFacultySelectAll');
+    const subEl = document.getElementById('payrollAddFacultySubtitle');
+    if (searchEl) searchEl.value = '';
+    if (selectAllEl) selectAllEl.checked = false;
+    if (subEl) subEl.textContent = `Target Sheet: ${getCurrentPayrollTitle()}`;
+    renderPayrollAddFacultyList();
+    if (modal) modal.style.display = 'flex';
+}
+window.openPayrollAddFacultyModal = openPayrollAddFacultyModal;
+
+function closePayrollAddFacultyModal() {
+    const modal = document.getElementById('payrollAddFacultyModal');
+    if (modal) modal.style.display = 'none';
+}
+window.closePayrollAddFacultyModal = closePayrollAddFacultyModal;
+
+function updateAddFacultySelectedCount() {
+    const countEl = document.getElementById('payrollAddFacultySelectedCount');
+    if (countEl) countEl.textContent = `${payrollAddModalSelectedIds.size} selected`;
+}
+
+function toggleAddFacultyCheckbox(empId, checked) {
+    const id = String(empId || '');
+    if (!id) return;
+    if (checked) payrollAddModalSelectedIds.add(id);
+    else payrollAddModalSelectedIds.delete(id);
+    updateAddFacultySelectedCount();
+}
+window.toggleAddFacultyCheckbox = toggleAddFacultyCheckbox;
+
+function toggleSelectAllAddFaculty(checked) {
+    const allEmployees = getPayrollEmployees();
+    const sheetIds = new Set(getPayrollSheetEntry().empIds);
+    const q = String(document.getElementById('payrollAddFacultySearch')?.value || '').toLowerCase().trim();
+    const available = allEmployees.filter(emp => {
+        if (sheetIds.has(String(emp.id))) return false;
+        if (!q) return true;
+        return `${emp.employeeNo || ''} ${emp.name || ''} ${emp.position || ''}`.toLowerCase().includes(q);
+    });
+    if (checked) {
+        available.forEach(emp => payrollAddModalSelectedIds.add(String(emp.id)));
+    } else {
+        available.forEach(emp => payrollAddModalSelectedIds.delete(String(emp.id)));
+    }
+    renderPayrollAddFacultyList();
+}
+window.toggleSelectAllAddFaculty = toggleSelectAllAddFaculty;
+
+function renderPayrollAddFacultyList() {
+    const listEl = document.getElementById('payrollAddFacultyList');
+    if (!listEl) return;
+    const allEmployees = getPayrollEmployees();
+    const sheetIds = new Set(getPayrollSheetEntry().empIds);
+    const q = String(document.getElementById('payrollAddFacultySearch')?.value || '').toLowerCase().trim();
+
+    const filtered = allEmployees.filter(emp => {
+        if (!q) return true;
+        return `${emp.employeeNo || ''} ${emp.name || ''} ${emp.position || ''} ${emp.department || ''}`.toLowerCase().includes(q);
+    });
+
+    if (filtered.length === 0) {
+        listEl.innerHTML = `<div style="text-align:center; padding:24px; color:#64748b;">No matching teachers or faculty found.</div>`;
+        updateAddFacultySelectedCount();
+        return;
+    }
+
+    listEl.innerHTML = filtered.map(emp => {
+        const idStr = String(emp.id);
+        const alreadyAdded = sheetIds.has(idStr);
+        const checked = payrollAddModalSelectedIds.has(idStr);
+        return `
+            <label style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid ${alreadyAdded ? '#bbf7d0' : '#e2e8f0'}; background:${alreadyAdded ? '#f0fdf4' : '#fff'}; border-radius:8px; cursor:${alreadyAdded ? 'default' : 'pointer'};">
+                <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+                    <input type="checkbox" ${alreadyAdded ? 'checked disabled' : (checked ? 'checked' : '')} onchange="toggleAddFacultyCheckbox('${escapeHtml(idStr)}', this.checked)">
+                    <div style="min-width:0;">
+                        <div style="font-weight:700; font-size:0.86rem; color:#0f172a;">${escapeHtml(emp.name)} <span style="font-family:monospace; font-size:0.76rem; color:#475569;">(${escapeHtml(emp.employeeNo)})</span></div>
+                        <div style="font-size:0.76rem; color:#64748b;">${escapeHtml(emp.position || 'Faculty')} &bull; ₱${formatNumber(Number(emp.dailyRate) || 363.60)}/day</div>
+                    </div>
+                </div>
+                ${alreadyAdded ? '<span style="font-size:0.72rem; font-weight:700; color:#15803d; background:#dcfce7; padding:2px 8px; border-radius:999px; white-space:nowrap;">Already in Sheet</span>' : ''}
+            </label>
+        `;
+    }).join('');
+    updateAddFacultySelectedCount();
+}
+window.renderPayrollAddFacultyList = renderPayrollAddFacultyList;
+
+function confirmAddSelectedFacultyToPayroll() {
+    if (payrollAddModalSelectedIds.size === 0) {
+        showToast('Please select at least one teacher or faculty member to add.', 'warning');
+        return;
+    }
+    const key = getPayrollSheetKey();
+    const prev = getPayrollSheetEntry();
+    const mergedIds = Array.from(new Set([...prev.empIds, ...Array.from(payrollAddModalSelectedIds)]));
+    activePayrollSheetEmpIds.set(key, mergedIds);
+    const addedCount = mergedIds.length - prev.empIds.length;
+    closePayrollAddFacultyModal();
+    refreshPayrollPage();
+    showToast(`Added ${addedCount} faculty member(s) to this payroll sheet.`, 'success');
+}
+window.confirmAddSelectedFacultyToPayroll = confirmAddSelectedFacultyToPayroll;
+
+function getPayrollSheetKey(syVal, monthVal, cutoffVal) {
+    const sy = syVal || document.getElementById('payrollFilterSy')?.value || '2026-2027';
+    const month = monthVal || document.getElementById('payrollFilterMonth')?.value || 'ALL';
+    const cutoffSelect = document.getElementById('payrollCutoffFilter');
+    const cutoff = cutoffVal || (cutoffSelect && cutoffSelect.value) || (typeof currentPayrollSubTab !== 'undefined' ? currentPayrollSubTab : '15th') || '15th';
+    return `${sy}|${month}|${cutoff}`;
+}
+
+function getPayrollExclusionsMap() {
+    try {
+        const raw = localStorage.getItem(PAYROLL_EXCLUSIONS_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        }
+    } catch (e) {}
+    return {};
+}
+
+function savePayrollExclusionsMap(mapObj, options = {}) {
+    try {
+        localStorage.setItem(PAYROLL_EXCLUSIONS_KEY, JSON.stringify(mapObj || {}));
+        if (typeof pushAppStateToCloud === 'function' && (!options || options.syncToCloud !== false)) {
+            pushAppStateToCloud('payroll_exclusions', mapObj || {}, Boolean(options && options.immediate));
+        }
+    } catch (e) {
+        console.error('Error saving payroll exclusions:', e);
+    }
+}
+
+function getExcludedIdsForCurrentPayroll(syVal, monthVal, cutoffVal) {
+    const map = getPayrollExclusionsMap();
+    const key = getPayrollSheetKey(syVal, monthVal, cutoffVal);
+    const list = Array.isArray(map[key]) ? map[key] : [];
+    return new Set(list.map(v => String(v)));
+}
+
+function isExcludedFromCurrentPayroll(empId, syVal, monthVal, cutoffVal) {
+    if (!empId) return false;
+    return getExcludedIdsForCurrentPayroll(syVal, monthVal, cutoffVal).has(String(empId));
+}
+
+function updateRestorePayrollExcludedBtn() {
+    const btn = document.getElementById('btnRestorePayrollExcluded');
+    const badge = document.getElementById('badgePayrollExcludedCount');
+    if (!btn) return;
+    const isRestricted = (typeof isTeacher === 'function' && isTeacher()) || (typeof isAuditor === 'function' && isAuditor());
+    const count = getExcludedIdsForCurrentPayroll().size;
+    if (count > 0 && !isRestricted) {
+        btn.style.display = 'inline-flex';
+        if (badge) badge.textContent = String(count);
+    } else {
+        btn.style.display = 'none';
+    }
+}
+window.updateRestorePayrollExcludedBtn = updateRestorePayrollExcludedBtn;
+
+function restoreAllExcludedForCurrentPayroll() {
+    if (guardAuditorReadOnly('restoring removed faculty to payroll')) return;
+    if (typeof isTeacher === 'function' && isTeacher()) return;
+    const map = getPayrollExclusionsMap();
+    const key = getPayrollSheetKey();
+    const prevCount = Array.isArray(map[key]) ? map[key].length : 0;
+    if (prevCount === 0) return;
+    delete map[key];
+    savePayrollExclusionsMap(map, { immediate: true });
+    refreshPayrollPage();
+    showToast(`Restored ${prevCount} removed faculty member(s) to this payroll sheet.`, 'success');
+}
+window.restoreAllExcludedForCurrentPayroll = restoreAllExcludedForCurrentPayroll;
+
 function refreshPayrollPage() {
     const allEmployees = getPayrollEmployees();
     const syFilterVal = document.getElementById('payrollFilterSy')?.value || '2026-2027';
+    const monthVal = document.getElementById('payrollFilterMonth')?.value || 'ALL';
+    const cutoffSelect = document.getElementById('payrollCutoffFilter');
+    const cutoffVal = (cutoffSelect && cutoffSelect.value) ? cutoffSelect.value : (currentPayrollSubTab || '15th');
 
-    const syEmployees = (syFilterVal && syFilterVal !== 'ALL')
+    syncPayrollTitleInput(syFilterVal, monthVal, cutoffVal);
+
+    const syEmployees = ((syFilterVal && syFilterVal !== 'ALL')
         ? allEmployees.filter(e => (e.schoolYear || '2026-2027') === syFilterVal)
-        : allEmployees;
+        : allEmployees
+    ).filter(e => isIncludedInPayrollSheet(e.id, syFilterVal, monthVal, cutoffVal) && !isExcludedFromCurrentPayroll(e.id, syFilterVal, monthVal, cutoffVal));
 
     let totalMonthly = 0;
     let total15th = 0;
@@ -14067,10 +14424,8 @@ function switchPayrollSubTab(tab) {
     currentPayrollSubTab = tab;
     const cutoffSelect = document.getElementById('payrollCutoffFilter');
     if (cutoffSelect) cutoffSelect.value = tab;
-    filterPayrollTable();
-    if (typeof updatePayrollArchivesBadge === 'function') {
-        updatePayrollArchivesBadge();
-    }
+    syncPayrollTitleInput();
+    refreshPayrollPage();
 }
 
 function filterPayrollTable() {
@@ -14079,26 +14434,6 @@ function filterPayrollTable() {
     const cutoffSelect = document.getElementById('payrollCutoffFilter');
     const cutoffFilterVal = (cutoffSelect && cutoffSelect.value) ? cutoffSelect.value : (currentPayrollSubTab || '15th');
     currentPayrollSubTab = cutoffFilterVal;
-
-    // Synchronize subtab buttons active state
-    const btn15th = document.getElementById('btnPayrollTab15th');
-    const btn30th = document.getElementById('btnPayrollTab30th');
-    const btnBonus = document.getElementById('btnPayrollTabBonus');
-    if (btn15th) {
-        btn15th.className = 'btn-subtab' + (cutoffFilterVal === '15th' ? ' active' : '');
-        btn15th.style.background = (cutoffFilterVal === '15th' ? '#0b2545' : '#e2e8f0');
-        btn15th.style.color = (cutoffFilterVal === '15th' ? '#ffffff' : '#334155');
-    }
-    if (btn30th) {
-        btn30th.className = 'btn-subtab' + (cutoffFilterVal === '30th' ? ' active' : '');
-        btn30th.style.background = (cutoffFilterVal === '30th' ? '#0b2545' : '#e2e8f0');
-        btn30th.style.color = (cutoffFilterVal === '30th' ? '#ffffff' : '#334155');
-    }
-    if (btnBonus) {
-        btnBonus.className = 'btn-subtab' + (cutoffFilterVal === 'bonus' ? ' active' : '');
-        btnBonus.style.background = (cutoffFilterVal === 'bonus' ? '#0b2545' : '#e2e8f0');
-        btnBonus.style.color = (cutoffFilterVal === 'bonus' ? '#ffffff' : '#334155');
-    }
 
     // Month filter & status labels
     const monthSelect = document.getElementById('payrollFilterMonth');
@@ -14116,6 +14451,8 @@ function filterPayrollTable() {
     const searchVal = (document.getElementById('payrollSearchInput')?.value || '').toLowerCase().trim();
 
     const filtered = allEmployees.filter(emp => {
+        if (!isIncludedInPayrollSheet(emp.id, syFilterVal, monthVal, cutoffFilterVal)) return false;
+        if (isExcludedFromCurrentPayroll(emp.id, syFilterVal, monthVal, cutoffFilterVal)) return false;
         if (syFilterVal && syFilterVal !== 'ALL' && (emp.schoolYear || '2026-2027') !== syFilterVal) return false;
         if (statusFilterEl) {
             if (statusFilterVal !== 'ALL' && emp.employmentStatus !== statusFilterVal) return false;
@@ -14207,10 +14544,10 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
     if (!list || list.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="${colSpan}" style="text-align: center; padding: 36px 16px; color: #64748b;">
-                    <i class="fas fa-users-slash" style="font-size: 2rem; color: #94a3b8; display: block; margin-bottom: 8px;"></i>
-                    <strong>No faculty or staff payroll records found</strong>
-                    <p style="font-size: 0.85rem; margin-top: 4px;">Try clearing filters or click "+ Encode New Employee" to register staff.</p>
+                <td colspan="${colSpan}" style="text-align: center; padding: 38px 16px; color: #64748b;">
+                    <i class="fas fa-user-plus" style="font-size: 2rem; color: #94a3b8; display: block; margin-bottom: 10px;"></i>
+                    <strong>No teachers or faculty added to this payroll sheet yet</strong>
+                    <p style="font-size: 0.85rem; margin: 4px 0 0 0;">Click the <strong>+ Add Teacher / Faculty</strong> button above to select and add faculty members to this payroll.</p>
                 </td>
             </tr>
         `;
@@ -14243,7 +14580,7 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
                 <button type="button" class="btn-icon edit" onclick="openNewEmployeeModal('${emp.id}')" title="Edit Employee Details" style="margin:0 1px; width:24px; height:24px; border-radius:4px; font-size:0.70rem;">
                     <i class="fas fa-edit"></i>
                 </button>
-                <button type="button" class="btn-icon delete" onclick="deletePayrollEmployee('${emp.id}')" title="Delete Employee Record" style="margin:0 1px; width:24px; height:24px; border-radius:4px; font-size:0.70rem;">
+                <button type="button" class="btn-icon delete" onclick="deletePayrollEmployee('${emp.id}')" title="Remove from This Payroll Sheet (keeps employee record)" style="margin:0 1px; width:24px; height:24px; border-radius:4px; font-size:0.70rem;">
                     <i class="fas fa-trash-alt"></i>
                 </button>
             `;
@@ -14260,21 +14597,21 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
         if (cutoffFilter === '15th') {
             const d15Cell = isUserTeacher
                 ? `<div style="font-weight:700; font-size:0.78rem; color:#0369a1;">${d15}d</div>`
-                : `<input type="number" min="0" max="16" step="0.5" value="${d15}" 
+                : `<input type="number" class="payroll-days-input" min="0" max="16" step="0.5" value="${d15}" 
                        onchange="updateEmployeeDays('${emp.id}', '15th', this.value)" 
                        title="Days attended 1st half (1st-15th)" 
-                       style="width:36px; text-align:center; padding:2px 3px; border:1px solid #cbd5e1; border-radius:3px; font-weight:700; color:#0369a1; font-size:0.78rem;">`;
+                       style="color:#0369a1;">`;
 
             return `
                 <tr data-emp-id="${emp.id}">
                     <td style="color:#64748b; font-weight:600; font-size:0.78rem;">${idx + 1}</td>
                     <td><strong style="font-family: monospace; font-size: 0.78rem; color: #0b2545;">${escapeHtml(emp.employeeNo)}</strong></td>
                     <td>
-                        <div style="font-weight: 700; color: #0f172a; font-size: 0.81rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
-                        <div style="font-size: 0.71rem; color: #64748b;">${escapeHtml(emp.department || 'Faculty')}</div>
+                        <div style="font-weight: 700; color: #0f172a; font-size: 0.78rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
+                        <div style="font-size: 0.68rem; color: #64748b; line-height: 1.2;">${escapeHtml(emp.department || 'Faculty')}</div>
                     </td>
                     <td>
-                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.position)}">
+                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.70rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.position)}">
                             ${escapeHtml(emp.position)}
                         </span>
                     </td>
@@ -14289,21 +14626,21 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
         } else if (cutoffFilter === '30th') {
             const d30Cell = isUserTeacher
                 ? `<div style="font-weight:700; font-size:0.78rem; color:#16a34a;">${d30}d</div>`
-                : `<input type="number" min="0" max="16" step="0.5" value="${d30}" 
+                : `<input type="number" class="payroll-days-input" min="0" max="16" step="0.5" value="${d30}" 
                        onchange="updateEmployeeDays('${emp.id}', '30th', this.value)" 
                        title="Days attended 2nd half (16th-30th)" 
-                       style="width:36px; text-align:center; padding:2px 3px; border:1px solid #cbd5e1; border-radius:3px; font-weight:700; color:#16a34a; font-size:0.78rem;">`;
+                       style="color:#16a34a;">`;
 
             return `
                 <tr data-emp-id="${emp.id}">
                     <td style="color:#64748b; font-weight:600; font-size:0.78rem;">${idx + 1}</td>
                     <td><strong style="font-family: monospace; font-size: 0.78rem; color: #0b2545;">${escapeHtml(emp.employeeNo)}</strong></td>
                     <td>
-                        <div style="font-weight: 700; color: #0f172a; font-size: 0.81rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
-                        <div style="font-size: 0.71rem; color: #64748b;">${escapeHtml(emp.department || 'Faculty')}</div>
+                        <div style="font-weight: 700; color: #0f172a; font-size: 0.78rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
+                        <div style="font-size: 0.68rem; color: #64748b; line-height: 1.2;">${escapeHtml(emp.department || 'Faculty')}</div>
                     </td>
                     <td>
-                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.position)}">
+                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.70rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.position)}">
                             ${escapeHtml(emp.position)}
                         </span>
                     </td>
@@ -14364,7 +14701,7 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
                     <button type="button" class="btn-icon edit" onclick="openNewEmployeeModal('${emp.id}')" title="Edit Employee Details" style="margin:0 1px; width:24px; height:24px; border-radius:4px; font-size:0.70rem;">
                         <i class="fas fa-edit"></i>
                     </button>
-                    <button type="button" class="btn-icon delete" onclick="deletePayrollEmployee('${emp.id}')" title="Delete Employee Record" style="margin:0 1px; width:24px; height:24px; border-radius:4px; font-size:0.70rem;">
+                    <button type="button" class="btn-icon delete" onclick="deletePayrollEmployee('${emp.id}')" title="Remove from This Payroll Sheet (keeps employee record)" style="margin:0 1px; width:24px; height:24px; border-radius:4px; font-size:0.70rem;">
                         <i class="fas fa-trash-alt"></i>
                     </button>
                 `;
@@ -14375,11 +14712,11 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
                     <td style="color:#64748b; font-weight:600; font-size:0.78rem; text-align:center;">${idx + 1}</td>
                     <td><strong style="font-family: monospace; font-size: 0.78rem; color: #0b2545;">${escapeHtml(emp.employeeNo)}</strong></td>
                     <td>
-                        <div style="font-weight: 700; color: #0f172a; font-size: 0.81rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
-                        <div style="font-size: 0.71rem; color: #64748b;">${escapeHtml(emp.department || 'Faculty')}</div>
+                        <div style="font-weight: 700; color: #0f172a; font-size: 0.78rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
+                        <div style="font-size: 0.68rem; color: #64748b; line-height: 1.2;">${escapeHtml(emp.department || 'Faculty')}</div>
                     </td>
                     <td>
-                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.position)}">
+                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.70rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.position)}">
                             ${escapeHtml(emp.position)}
                         </span>
                     </td>
@@ -14393,21 +14730,21 @@ function renderPayrollTable(list, cutoffFilter = '15th') {
         } else {
             const d15Cell = isUserTeacher
                 ? `<div style="font-weight:700; font-size:0.78rem; color:#0369a1;">${d15}d</div>`
-                : `<input type="number" min="0" max="16" step="0.5" value="${d15}" 
+                : `<input type="number" class="payroll-days-input" min="0" max="16" step="0.5" value="${d15}" 
                        onchange="updateEmployeeDays('${emp.id}', '15th', this.value)" 
                        title="Days attended 1st half (1st-15th)" 
-                       style="width:36px; text-align:center; padding:2px 3px; border:1px solid #cbd5e1; border-radius:3px; font-weight:700; color:#0369a1; font-size:0.78rem;">`;
+                       style="color:#0369a1;">`;
 
             return `
                 <tr data-emp-id="${emp.id}">
                     <td style="color:#64748b; font-weight:600; font-size:0.78rem;">${idx + 1}</td>
                     <td><strong style="font-family: monospace; font-size: 0.78rem; color: #0b2545;">${escapeHtml(emp.employeeNo)}</strong></td>
                     <td>
-                        <div style="font-weight: 700; color: #0f172a; font-size: 0.81rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
-                        <div style="font-size: 0.71rem; color: #64748b;">${escapeHtml(emp.department || 'Faculty')}</div>
+                        <div style="font-weight: 700; color: #0f172a; font-size: 0.78rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.name)}">${escapeHtml(emp.name)}</div>
+                        <div style="font-size: 0.68rem; color: #64748b; line-height: 1.2;">${escapeHtml(emp.department || 'Faculty')}</div>
                     </td>
                     <td>
-                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.72rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${escapeHtml(emp.position)}">
+                        <span style="display:inline-block; padding: 2px 6px; border-radius: 4px; background: #e0f2fe; color: #0369a1; font-weight: 600; font-size: 0.70rem; line-height: 1.2; white-space: normal;" title="${escapeHtml(emp.position)}">
                             ${escapeHtml(emp.position)}
                         </span>
                     </td>
@@ -14437,6 +14774,69 @@ function recalcEmployeeModalSalary() {
     if (schedEl) schedEl.value = `15th: ₱${formatNumber(c15)} (${d15}d) | 30th: ₱${formatNumber(c30)} (${d30}d)`;
 }
 
+const SCHOOL_POSITION_PRESETS = {
+    'Teacher / Faculty': [
+        'Class Adviser',
+        'Subject Teacher',
+        'Science Teacher',
+        'Math Teacher',
+        'English Teacher',
+        'Filipino Teacher',
+        'AP Teacher',
+        'MAPEH Teacher',
+        'ESP / Values Education Teacher',
+        'TLE Teacher',
+        'Pre-School / Kinder Teacher',
+        'Elementary Teacher',
+        'Junior High School Teacher',
+        'Senior High School Teacher',
+        'School Principal / Academic Head'
+    ],
+    'Other Support Staff': [
+        'Registrar',
+        'Accounting Clerk / Cashier',
+        'Guidance Counselor',
+        'School Nurse / Clinic Staff',
+        'Librarian',
+        'IT / Computer Lab Technician',
+        'Admin / Office Secretary',
+        'Security Guard',
+        'Janitor / Maintenance Staff',
+        'School Driver',
+        'Canteen Staff'
+    ]
+};
+
+function populateEmployeePositionPresets(category, currentPos = '') {
+    const presetSel = document.getElementById('empPositionPreset');
+    if (!presetSel) return;
+    const list = SCHOOL_POSITION_PRESETS[category] || SCHOOL_POSITION_PRESETS['Teacher / Faculty'];
+    presetSel.innerHTML = `<option value="">-- Choose Standard School Position --</option>` +
+        list.map(p => `<option value="${escapeHtml(p)}"${p === currentPos ? ' selected' : ''}>${escapeHtml(p)}</option>`).join('') +
+        `<option value="__custom__">Other / Custom Position</option>`;
+}
+
+function onEmployeeCategoryChange(category) {
+    const deptEl = document.getElementById('empDepartment');
+    populateEmployeePositionPresets(category, document.getElementById('empPosition')?.value || '');
+    if (deptEl) {
+        deptEl.value = 'Junior High School';
+    }
+}
+window.onEmployeeCategoryChange = onEmployeeCategoryChange;
+
+function onEmployeePositionPresetChange(val) {
+    const inpPos = document.getElementById('empPosition');
+    if (!inpPos) return;
+    if (val === '__custom__') {
+        inpPos.value = '';
+        inpPos.focus();
+    } else if (val) {
+        inpPos.value = val;
+    }
+}
+window.onEmployeePositionPresetChange = onEmployeePositionPresetChange;
+
 function openNewEmployeeModal(editId = null) {
     if (guardAuditorReadOnly('encoding or editing employee payroll records')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
@@ -14448,6 +14848,7 @@ function openNewEmployeeModal(editId = null) {
     if (!modal) return;
 
     const inpEditId = document.getElementById('empEditId');
+    const inpCategory = document.getElementById('empCategory');
     const inpNo = document.getElementById('empNo');
     const inpName = document.getElementById('empName');
     const inpPos = document.getElementById('empPosition');
@@ -14470,10 +14871,13 @@ function openNewEmployeeModal(editId = null) {
         if (!emp) return;
 
         if (inpEditId) inpEditId.value = emp.id;
+        const inferredCat = emp.staffCategory || ((String(emp.department || '').toLowerCase().includes('administration & staff') || /registrar|cashier|clerk|guard|janitor|driver|librarian|nurse|counselor|secretary/i.test(emp.position || '')) ? 'Other Support Staff' : 'Teacher / Faculty');
+        if (inpCategory) inpCategory.value = inferredCat;
+        populateEmployeePositionPresets(inferredCat, emp.position || '');
         if (inpNo) inpNo.value = emp.employeeNo || '';
         if (inpName) inpName.value = emp.name || '';
         if (inpPos) inpPos.value = emp.position || '';
-        if (inpDept) inpDept.value = emp.department || 'Junior High School Faculty';
+        if (inpDept) inpDept.value = 'Junior High School';
         if (inpDaily) inpDaily.value = emp.dailyRate || 363.60;
         if (inpD15) inpD15.value = (emp.daysAttended15th !== undefined) ? emp.daysAttended15th : 11;
         if (inpD30) inpD30.value = (emp.daysAttended30th !== undefined) ? emp.daysAttended30th : 11;
@@ -14490,6 +14894,8 @@ function openNewEmployeeModal(editId = null) {
         if (btnSave) btnSave.innerHTML = '<i class="fas fa-save"></i> Update Employee Record';
     } else {
         if (inpEditId) inpEditId.value = '';
+        if (inpCategory) inpCategory.value = 'Teacher / Faculty';
+        populateEmployeePositionPresets('Teacher / Faculty', '');
         if (inpNo) {
             const allEmployees = getPayrollEmployees();
             const nextNum = allEmployees.length + 1;
@@ -14497,7 +14903,7 @@ function openNewEmployeeModal(editId = null) {
         }
         if (inpName) inpName.value = '';
         if (inpPos) inpPos.value = '';
-        if (inpDept) inpDept.value = 'Junior High School Faculty';
+        if (inpDept) inpDept.value = 'Junior High School';
         if (inpDaily) inpDaily.value = '363.60';
         if (inpD15) inpD15.value = '11';
         if (inpD30) inpD30.value = '11';
@@ -14540,10 +14946,11 @@ function handleSaveEmployee(e) {
     }
 
     const editId = document.getElementById('empEditId')?.value;
+    const staffCategory = document.getElementById('empCategory')?.value || 'Teacher / Faculty';
     const empNo = (document.getElementById('empNo')?.value || '').trim().toUpperCase();
     const name = (document.getElementById('empName')?.value || '').trim();
     const position = (document.getElementById('empPosition')?.value || '').trim();
-    const department = document.getElementById('empDepartment')?.value || 'Junior High School Faculty';
+    const department = document.getElementById('empDepartment')?.value || 'Junior High School';
     const dailyRate = Number(document.getElementById('empDailyRate')?.value) || 363.60;
     const d15 = Number(document.getElementById('empDays15th')?.value) || 11;
     const d30 = Number(document.getElementById('empDays30th')?.value) || 11;
@@ -14568,6 +14975,7 @@ function handleSaveEmployee(e) {
         if (idx !== -1) {
             allEmployees[idx] = {
                 ...allEmployees[idx],
+                staffCategory: staffCategory,
                 employeeNo: empNo,
                 name: name,
                 position: position,
@@ -14613,6 +15021,7 @@ function handleSaveEmployee(e) {
     } else {
         const newEmp = {
             id: 'EMP-' + Date.now(),
+            staffCategory: staffCategory,
             employeeNo: empNo,
             name: name,
             position: position,
@@ -14667,9 +15076,9 @@ function handleSaveEmployee(e) {
 }
 
 function deletePayrollEmployee(id) {
-    if (guardAuditorReadOnly('deleting employee records')) return;
+    if (guardAuditorReadOnly('removing faculty from this payroll sheet')) return;
     if (typeof isTeacher === 'function' && isTeacher()) {
-        showToast('Access Restricted: Teachers cannot delete employee records.', 'warning');
+        showToast('Access Restricted: Teachers cannot modify payroll sheets.', 'warning');
         return;
     }
 
@@ -14679,24 +15088,31 @@ function deletePayrollEmployee(id) {
 
     requestAdminAuth(() => {
         proceedDeletePayrollEmployee(target);
-    }, 'Delete Employee Record', `Deleting official payroll and service record for ${target.name} (${target.employeeNo} - ${target.position}) requires Administrator credentials verification.`, true);
+    }, 'Remove from This Payroll Sheet', `Removing ${target.name} (${target.employeeNo} - ${target.position}) from this specific payroll sheet only (their Teachers & Faculty employee record will NOT be deleted) requires Administrator verification.`, true);
 }
 
 function proceedDeletePayrollEmployee(target) {
-    if (!confirm(`Are you sure you want to DELETE employee record for ${target.name} (${target.employeeNo} - ${target.position})?\n\nThis will remove them from the active payroll roster.`)) {
+    const syVal = document.getElementById('payrollFilterSy')?.value || '2026-2027';
+    const monthSelect = document.getElementById('payrollFilterMonth');
+    const monthVal = monthSelect?.value || 'ALL';
+    const monthLabel = monthSelect ? (monthSelect.options[monthSelect.selectedIndex]?.text || monthVal) : monthVal;
+    const cutoffSelect = document.getElementById('payrollCutoffFilter');
+    const cutoffVal = (cutoffSelect && cutoffSelect.value) ? cutoffSelect.value : (typeof currentPayrollSubTab !== 'undefined' ? currentPayrollSubTab : '15th');
+
+    if (!confirm(`Remove ${target.name} (${target.employeeNo} - ${target.position}) from this specific payroll sheet (${cutoffVal.toUpperCase()} • ${monthLabel} • S.Y. ${syVal})?\n\nNote: This will NOT delete them from the Teachers & Faculty employee database.`)) {
         return;
     }
 
-    const allEmployees = getPayrollEmployees();
-    const updated = allEmployees.filter(e => e.id !== target.id);
-    savePayrollEmployees(updated);
+    const key = getPayrollSheetKey(syVal, monthVal, cutoffVal);
+    const prev = getPayrollSheetEntry(syVal, monthVal, cutoffVal);
+    activePayrollSheetEmpIds.set(key, prev.empIds.filter(id => String(id) !== String(target.id)));
 
     if (typeof logActivity === 'function') {
-        logActivity('Employee Deleted', `Deleted employee record for ${target.name} (${target.employeeNo})`);
+        logActivity('Removed from Payroll Sheet', `Removed ${target.name} (${target.employeeNo}) from payroll sheet ${key}`);
     }
 
     refreshPayrollPage();
-    showToast(`Employee ${target.name} deleted successfully.`, 'info');
+    showToast(`${target.name} removed from this payroll sheet (employee database record preserved).`, 'info');
 }
 
 // Universal Refresh Buttons Trigger with Spin Animation & Feedback
@@ -15042,6 +15458,8 @@ function printPayrollSummary() {
     const searchVal = (document.getElementById('payrollSearchInput')?.value || '').toLowerCase().trim();
 
     const list = allEmployees.filter(emp => {
+        if (!isIncludedInPayrollSheet(emp.id, syFilterVal, monthNum, cutoffFilterVal)) return false;
+        if (isExcludedFromCurrentPayroll(emp.id, syFilterVal, monthNum, cutoffFilterVal)) return false;
         if (syFilterVal && syFilterVal !== 'ALL' && (emp.schoolYear || '2026-2027') !== syFilterVal) return false;
         if (statusFilterEl) {
             if (statusFilterVal !== 'ALL' && emp.employmentStatus !== statusFilterVal) return false;
@@ -15065,7 +15483,7 @@ function printPayrollSummary() {
     let payoutPeriodLabel = 'Full Month (15th & 30th Day Payout)';
 
     if (cutoffFilterVal === '15th') {
-        payoutPeriodLabel = '15th Day Payout Period (1st - 15th)';
+        payoutPeriodLabel = getCurrentPayrollTitle() || '15th Day Payout Period (1st - 15th)';
         tableHeadHtml = `
             <tr>
                 <th style="width:3.5%; text-align:center;">#</th>
@@ -15081,7 +15499,7 @@ function printPayrollSummary() {
             </tr>
         `;
     } else if (cutoffFilterVal === '30th') {
-        payoutPeriodLabel = '30th Day Payout Period (16th - 30th/31st)';
+        payoutPeriodLabel = getCurrentPayrollTitle() || '30th Day Payout Period (16th - 30th/31st)';
         tableHeadHtml = `
             <tr>
                 <th style="width:3.5%; text-align:center;">#</th>
@@ -15097,7 +15515,7 @@ function printPayrollSummary() {
             </tr>
         `;
     } else if (cutoffFilterVal === 'bonus') {
-        payoutPeriodLabel = 'Official Incentives &amp; Bonus Grant Summary';
+        payoutPeriodLabel = getCurrentPayrollTitle() || 'Official Incentives &amp; Bonus Grant Summary';
         tableHeadHtml = `
             <tr>
                 <th style="width:3.5%; text-align:center;">#</th>
@@ -15367,7 +15785,7 @@ function printPayrollSummary() {
 }
 
 function exportPayrollCSV() {
-    const allEmployees = getPayrollEmployees();
+    const allEmployees = getPayrollEmployees().filter(emp => isIncludedInPayrollSheet(emp.id) && !isExcludedFromCurrentPayroll(emp.id));
     if (!allEmployees || allEmployees.length === 0) {
         showToast('No payroll records available to export.', 'warning');
         return;
@@ -16887,14 +17305,16 @@ function openSavePayrollModal() {
     const cutoffSelect = document.getElementById('payrollCutoffFilter') || document.getElementById('payrollFilterCutoff');
     const isBonusTab = (currentPayrollSubTab === 'bonus') || (cutoffSelect && cutoffSelect.value === 'bonus');
     const cutoffVal = isBonusTab ? 'bonus' : (cutoffSelect ? cutoffSelect.value : (currentPayrollSubTab || '15th'));
-    const cutoffText = isBonusTab
+    const cutoffText = getCurrentPayrollTitle() || (isBonusTab
         ? 'Incentives/Bonus'
-        : (cutoffSelect ? (cutoffSelect.options[cutoffSelect.selectedIndex]?.text || '15th Day Payout') : '15th Day Payout');
+        : (cutoffSelect ? (cutoffSelect.options[cutoffSelect.selectedIndex]?.text || '15th Day Payout') : '15th Day Payout'));
 
     const allEmps = getPayrollEmployees();
-    const filteredEmps = (syVal && syVal !== 'ALL')
+    const monthCode = monthSelect ? monthSelect.value : 'ALL';
+    const filteredEmps = ((syVal && syVal !== 'ALL')
         ? allEmps.filter(emp => !emp.schoolYear || emp.schoolYear === syVal)
-        : allEmps;
+        : allEmps
+    ).filter(emp => isIncludedInPayrollSheet(emp.id, syVal, monthCode, cutoffVal) && !isExcludedFromCurrentPayroll(emp.id, syVal, monthCode, cutoffVal));
 
     let totalGross = 0;
     let totalDeductions = 0;
@@ -19261,7 +19681,7 @@ function renderOnlineUsersList() {
     if (!tbody) return;
 
     if (typeof isAdmin !== 'function' || !isAdmin()) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:28px; color:#dc2626; font-weight:600;">Access Restricted: Administrator account required.</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:28px; color:#dc2626; font-weight:600;">Access Restricted: Administrator account required.</td></tr>`;
         return;
     }
 
@@ -19276,7 +19696,7 @@ function renderOnlineUsersList() {
     if (filtered.length === 0) {
         tbody.innerHTML = `
             <tr>
-                <td colspan="6" style="text-align:center; padding:34px 16px; color:#64748b;">
+                <td colspan="7" style="text-align:center; padding:34px 16px; color:#64748b;">
                     <i class="fas fa-user-clock" style="font-size:1.6rem; color:#cbd5e1; display:block; margin-bottom:8px;"></i>
                     No matching users found.
                 </td>
@@ -19285,10 +19705,25 @@ function renderOnlineUsersList() {
         return;
     }
 
+    const grantsMap = getUserGrantsMap();
+
     tbody.innerHTML = filtered.map(u => {
         const key = String(u.username || u.userId || '').trim().toLowerCase();
         const isChecked = mdsjSelectedOnlineRecipients.has(key);
         const emailMissing = !u.email;
+        const isAdminAccount = key === 'admin' || String(u.role || '').toLowerCase().includes('president');
+        const grant = grantsMap[key] || { accessMode: 'default', showHiddenTabs: false };
+        const grantSummary = grant.accessMode === 'edit_all'
+            ? '<span style="display:inline-block; margin-bottom:4px; font-size:0.68rem; font-weight:700; color:#15803d; background:#dcfce7; padding:2px 6px; border-radius:999px;">Edit &amp; View All</span><br>'
+            : (grant.accessMode === 'view_all'
+                ? '<span style="display:inline-block; margin-bottom:4px; font-size:0.68rem; font-weight:700; color:#0369a1; background:#e0f2fe; padding:2px 6px; border-radius:999px;">View All Tabs</span><br>'
+                : (grant.showHiddenTabs
+                    ? '<span style="display:inline-block; margin-bottom:4px; font-size:0.68rem; font-weight:700; color:#b45309; background:#fef3c7; padding:2px 6px; border-radius:999px;">Hidden Tabs Shown</span><br>'
+                    : ''));
+        const grantsCell = isAdminAccount
+            ? '<span style="font-size:0.72rem; font-weight:700; color:#1d4ed8; background:#eff6ff; padding:3px 8px; border-radius:999px;">Full Admin</span>'
+            : `${grantSummary}<button type="button" class="btn-sm btn-secondary" onclick="openUserActionGrantsModal('${escapeHtml(key)}', '${escapeHtml(u.displayName || u.username)}')" style="padding:4px 8px; font-size:0.72rem; background:#f8fafc; color:#0f172a; border:1px solid #cbd5e1; border-radius:6px; cursor:pointer; white-space:nowrap;"><i class="fas fa-user-shield" style="color:#2563eb;"></i> Action Grants</button>`;
+
         const statusPill = u.isOnline
             ? `<span class="online-status-pill"><span class="online-status-pill-dot"></span> Online</span>`
             : `<span class="offline-status-pill"><span class="offline-status-pill-dot"></span> Offline</span>`;
@@ -19298,20 +19733,21 @@ function renderOnlineUsersList() {
                     <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="toggleOnlineRecipientSelection('${escapeHtml(key)}', this.checked)" aria-label="Select ${escapeHtml(u.displayName || u.username)}">
                 </td>
                 <td>
-                    <div style="display:flex; align-items:center; gap:8px;">
+                    <div class="online-user-cell-flex">
                         ${statusPill}
-                        <div>
-                            <div style="font-weight:700; color:#0f172a; font-size:0.86rem;">${escapeHtml(u.displayName || u.username)}</div>
-                            <div style="font-size:0.74rem; color:#64748b;">@${escapeHtml(u.username)}</div>
+                        <div class="online-user-name-block">
+                            <div class="online-user-fullname">${escapeHtml(u.displayName || u.username)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">@${escapeHtml(u.username)}</div>
                         </div>
                     </div>
                 </td>
-                <td style="font-size:0.82rem; color:${emailMissing ? '#b45309' : '#1e293b'};">
-                    ${emailMissing ? '<i class="fas fa-exclamation-triangle"></i> No email' : escapeHtml(u.email)}
+                <td style="color:${emailMissing ? '#b45309' : '#1e293b'};" title="${emailMissing ? 'No email address' : escapeHtml(u.email)}">
+                    ${emailMissing ? '<i class="fas fa-exclamation-triangle"></i> No email' : `<span class="online-user-email-text">${escapeHtml(u.email)}</span>`}
                 </td>
-                <td><span class="status-badge" style="background:#eff6ff; color:#1d4ed8; font-size:0.74rem; font-weight:600; padding:3px 8px;">${escapeHtml(u.role || 'User')}</span></td>
-                <td style="font-size:0.8rem; color:#475569;">${u.isOnline ? escapeHtml(formatShortClockTime(u.loginAt)) : 'Logged out'}</td>
-                <td style="font-size:0.8rem; color:${u.isOnline ? '#15803d' : '#64748b'}; font-weight:600;">${u.isOnline ? escapeHtml(formatRelativeTime(u.lastActiveAt)) : 'Offline'}</td>
+                <td><span class="online-role-badge">${escapeHtml(u.role || 'User')}</span></td>
+                <td style="color:#475569;">${u.isOnline ? escapeHtml(formatShortClockTime(u.loginAt)) : 'Logged out'}</td>
+                <td style="color:${u.isOnline ? '#15803d' : '#64748b'}; font-weight:600;">${u.isOnline ? escapeHtml(formatRelativeTime(u.lastActiveAt)) : 'Offline'}</td>
+                <td style="text-align:center;">${grantsCell}</td>
             </tr>`;
     }).join('');
 
@@ -19466,3 +19902,145 @@ async function submitAdminNotification(event) {
     }
 }
 window.submitAdminNotification = submitAdminNotification;
+
+
+// ======================== ADMIN ACTION GRANTS PER USER ========================
+
+const USER_GRANTS_KEY = 'mdsj_user_grants';
+
+function getUserGrantsMap() {
+    try {
+        const raw = localStorage.getItem(USER_GRANTS_KEY);
+        if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+        }
+    } catch (e) {}
+    return {};
+}
+window.getUserGrantsMap = getUserGrantsMap;
+
+function saveUserGrantsMap(mapObj, options = {}) {
+    try {
+        localStorage.setItem(USER_GRANTS_KEY, JSON.stringify(mapObj || {}));
+        if (typeof pushAppStateToCloud === 'function' && (!options || options.syncToCloud !== false)) {
+            pushAppStateToCloud('user_grants', mapObj || {}, Boolean(options && options.immediate));
+        }
+    } catch (e) {
+        console.error('Error saving user grants:', e);
+    }
+}
+
+function getCurrentUserActionGrant() {
+    const u = (typeof getCurrentUser === 'function') ? getCurrentUser() : null;
+    if (!u || !u.username) return null;
+    const key = String(u.username || '').trim().toLowerCase();
+    const map = getUserGrantsMap();
+    return map[key] || null;
+}
+
+function canCurrentUserEditAllTabs() {
+    const g = getCurrentUserActionGrant();
+    return Boolean(g && g.accessMode === 'edit_all');
+}
+window.canCurrentUserEditAllTabs = canCurrentUserEditAllTabs;
+
+function canCurrentUserViewAllTabs() {
+    const g = getCurrentUserActionGrant();
+    return Boolean(g && g.accessMode === 'view_all');
+}
+window.canCurrentUserViewAllTabs = canCurrentUserViewAllTabs;
+
+function canCurrentUserShowHiddenTabs() {
+    const g = getCurrentUserActionGrant();
+    return Boolean(g && (g.showHiddenTabs || g.accessMode === 'view_all' || g.accessMode === 'edit_all'));
+}
+window.canCurrentUserShowHiddenTabs = canCurrentUserShowHiddenTabs;
+
+function applyUserActionGrantsUI() {
+    const editAll = canCurrentUserEditAllTabs();
+    const showHidden = canCurrentUserShowHiddenTabs();
+    const viewAll = canCurrentUserViewAllTabs();
+
+    if (editAll) {
+        document.body.classList.remove('role-teacher', 'role-auditor');
+        document.documentElement.classList.remove('role-teacher', 'role-auditor');
+        document.body.classList.add('grant-edit-all', 'grant-show-hidden-tabs');
+    } else {
+        document.body.classList.remove('grant-edit-all');
+        document.body.classList.toggle('grant-show-hidden-tabs', showHidden);
+        if (viewAll) {
+            document.body.classList.add('role-auditor');
+            document.documentElement.classList.add('role-auditor');
+        }
+    }
+    try { if (typeof applyAuditorReadOnlyUI === 'function') applyAuditorReadOnlyUI(); } catch (e) {}
+}
+window.applyUserActionGrantsUI = applyUserActionGrantsUI;
+
+function openUserActionGrantsModal(usernameKey, displayName) {
+    if (typeof isAdmin !== 'function' || !isAdmin()) {
+        showToast('Access Restricted: Administrator account required.', 'warning');
+        return;
+    }
+    const key = String(usernameKey || '').trim().toLowerCase();
+    if (!key) return;
+    const map = getUserGrantsMap();
+    const current = map[key] || { accessMode: 'default', showHiddenTabs: false };
+
+    const targetInput = document.getElementById('actionGrantsTargetUsername');
+    const labelEl = document.getElementById('actionGrantsTargetUserLabel');
+    const modeEl = document.getElementById('actionGrantsAccessMode');
+    const hiddenEl = document.getElementById('actionGrantsShowHiddenTabs');
+    const modal = document.getElementById('userActionGrantsModal');
+
+    if (targetInput) targetInput.value = key;
+    if (labelEl) labelEl.textContent = `${displayName || key} (@${key})`;
+    if (modeEl) modeEl.value = current.accessMode || 'default';
+    if (hiddenEl) hiddenEl.checked = Boolean(current.showHiddenTabs || current.accessMode === 'view_all' || current.accessMode === 'edit_all');
+    if (modal) modal.style.display = 'flex';
+}
+window.openUserActionGrantsModal = openUserActionGrantsModal;
+
+function closeUserActionGrantsModal() {
+    const modal = document.getElementById('userActionGrantsModal');
+    if (modal) modal.style.display = 'none';
+}
+window.closeUserActionGrantsModal = closeUserActionGrantsModal;
+
+function saveUserActionGrantsModal() {
+    if (typeof isAdmin !== 'function' || !isAdmin()) return;
+    const key = String(document.getElementById('actionGrantsTargetUsername')?.value || '').trim().toLowerCase();
+    const accessMode = String(document.getElementById('actionGrantsAccessMode')?.value || 'default');
+    const showHiddenTabs = Boolean(document.getElementById('actionGrantsShowHiddenTabs')?.checked);
+    if (!key) return;
+
+    const map = getUserGrantsMap();
+    if (accessMode === 'default' && !showHiddenTabs) {
+        delete map[key];
+    } else {
+        map[key] = {
+            accessMode,
+            showHiddenTabs: showHiddenTabs || accessMode === 'view_all' || accessMode === 'edit_all',
+            updatedAt: Date.now()
+        };
+    }
+    saveUserGrantsMap(map, { immediate: true });
+    closeUserActionGrantsModal();
+    renderOnlineUsersList();
+    showToast(`Action grants updated for @${key}.`, 'success');
+}
+window.saveUserActionGrantsModal = saveUserActionGrantsModal;
+
+function resetUserActionGrant() {
+    if (typeof isAdmin !== 'function' || !isAdmin()) return;
+    const key = String(document.getElementById('actionGrantsTargetUsername')?.value || '').trim().toLowerCase();
+    if (!key) return;
+    const map = getUserGrantsMap();
+    delete map[key];
+    saveUserGrantsMap(map, { immediate: true });
+    closeUserActionGrantsModal();
+    renderOnlineUsersList();
+    showToast(`Action grants reset to default for @${key}.`, 'info');
+}
+window.resetUserActionGrant = resetUserActionGrant;
